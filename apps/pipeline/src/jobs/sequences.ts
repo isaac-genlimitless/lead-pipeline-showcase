@@ -37,7 +37,9 @@ async function callBooked(lead: Lead, did: Did) {
     // A booking made inside the last 24h already got its confirmation; a "see you tomorrow" would be noise.
     const bookedAt = leads.stageAt(lead, "CALL_BOOKED");
     const bookedEarlyEnough = bookedAt !== null && Date.parse(bookedAt) < callAt - reminder24h.before;
-    if (bookedEarlyEnough && t >= callAt - reminder24h.before) await email(lead, reminder24h.template, did);
+    // Once the 1h window opens the 24h reminder is stale; sending both at once reads as spam.
+    const in24hWindow = t >= callAt - reminder24h.before && t < callAt - reminder1h.before;
+    if (bookedEarlyEnough && in24hWindow) await email(lead, reminder24h.template, did);
     if (t >= callAt - reminder1h.before) {
       await email(lead, reminder1h.template, did);
       if (await sendSms(lead, "reminder-1h")) did("sms reminder-1h");
