@@ -40,7 +40,7 @@ Requires Node 22.13+.
 cd apps/pipeline
 npm ci
 npm run demo      # replays one lead's whole journey and prints every event
-npm test          # 67 tests, including the full journey end to end
+npm test          # 82 tests, including the full journey end to end
 ```
 
 The demo output, trimmed:

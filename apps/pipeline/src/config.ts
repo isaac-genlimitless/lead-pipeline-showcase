@@ -24,3 +24,13 @@ export const env = {
 };
 
 export const isShowcase = () => env.MODE === "showcase";
+
+// The defaults above are public, so in live mode anyone could sign a fake Stripe payment with them.
+const SECRETS = ["OUTBOUND_SIGNING_SECRET", "AOP_SECRET", "CALENDLY_SIGNING_KEY", "STRIPE_WEBHOOK_SECRET", "ONBOARDING_SECRET"] as const;
+
+/** Called at startup: live mode refuses to run on the built-in dev secrets. */
+export function assertLiveSecrets(vars: NodeJS.ProcessEnv = e) {
+  if (env.MODE !== "live") return;
+  const missing = SECRETS.filter((k) => !vars[k]);
+  if (missing.length) throw new Error(`PIPELINE_MODE=live needs real secrets; set ${missing.join(", ")}`);
+}

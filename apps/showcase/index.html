@@ -217,27 +217,31 @@ footer a { color: var(--ink); }
 
 <!-- ============ code snippets (plain text, highlighted at runtime) ============ -->
 <script type="text/plain" id="code-aop">// src/webhooks/aop.ts
-app.post("/", async (c) => {
-  // Verify against the exact bytes we received, before trusting anything in them.
-  const raw = await c.req.text();
-  if (!verifyHmac(raw, c.req.header("x-aop-signature"), env.AOP_SECRET)) return c.json({ error: "invalid signature" }, 401);
-  // …
-  const evt = parsed.data;
+const verify = (raw: string, c: Context) => verifyHmac(raw, c.req.header("x-aop-signature"), env.AOP_SECRET);
 
-  if (!firstTime("aop", evt.event_id)) return c.json({ ok: true, duplicate: true });
-  // …
+app.post("/", async (c) => {
+  // Signature over the exact bytes received, then JSON, then the zod schema (src/lib/webhook.ts).
+  const evt = await readSigned(c, verify, Body);
+  if (evt instanceof Response) return evt;
+  // Once per event id; a handler that throws releases the id so the provider's retry runs for real.
+  return once(c, "aop", evt.event_id, () => handle(c, evt));
+});
+
+async function handle(c: Context, evt: z.infer<typeof Body>) {
+  // … (message.sent: the opener went out, create the lead)
   if (evt.type === "message.received") {
     await handleReply(evt);
     return c.json({ ok: true });
   }
   // …
-});
+}
 
 async function handleReply(evt: z.infer<typeof Body>) {
   let lead = leads.upsertByHandle(evt.platform, evt.handle, evt.conversation_id);
   leads.appendMessage(lead.id, "prospect", evt.text);
   emit({ dir: "in", source: "aop", leadId: lead.id, summary: `AOP reply from ${evt.handle}: ${evt.text.slice(0, 60)}`, data: evt });
   if (lead.stage === "OUTREACH_SENT") lead = (await advance(lead.id, "REPLIED")).lead;
+  // … (a lead who already paid is handed to the team, not to the setter)
 
   // Calendly hands utm_content back on the booking, which is how we match it to this lead.
   const booking_url = `${env.CALENDLY_URL}?utm_content=${lead.id}`;
@@ -247,12 +251,20 @@ async function handleReply(evt: z.infer<typeof Body>) {
   await aop.sendMessage(lead, draft.message);
   await crm.logConversation(lead, evt.text, draft.message);
 
+  // Someone asking to stop gets a polite close and nothing more, and the opt-out is recorded.
+  if (draft.intent === "unsubscribe") {
+    lead = leads.update(lead.id, { sms_opt_out: true })!;
+    await crm.upsertContact(lead, { opted_out: true });
+    return;
+  }
+
   const { email, phone, first_name } = draft.contact ?? {};
   if (!((email && !lead.email) || (phone && !lead.phone))) return;
   // … (save the new contact details on the lead)
   await crm.upsertContact(lead);
-  await advance(lead.id, "CONTACT_CAPTURED");
-  if (!draft.message.includes(booking_url)) await aop.sendMessage(lead, `Here's the link to pick a time: ${booking_url}`);
+  const { changed } = await advance(lead.id, "CONTACT_CAPTURED");
+  // A lead who already booked doesn't need the link again.
+  if (changed && !draft.message.includes(booking_url)) await aop.sendMessage(lead, `Here's the link to pick a time: ${booking_url}`);
 }
 
 // src/connectors/aop.ts
@@ -436,65 +448,92 @@ export const SMS_TEMPLATES = {
 
 const render = (t: string, lead: Lead) => t.replace(/\{\{first_name\}\}/g, lead.first_name ?? "there");
 
-/** Sends at most once per (lead, template). Skips leads with no phone or who replied STOP. */
+/** Sends at most once per (lead, template). Skips leads with no phone or who opted out. A rejected send is retried later. */
 export async function sendSms(lead: Lead, template: SmsTemplate) {
   if (!lead.phone || lead.sms_opt_out) return false;
   const r = getDb().prepare("INSERT OR IGNORE INTO sends (lead_id, channel, template, at) VALUES (?, 'sms', ?, ?)")
     .run(lead.id, template, nowIso());
   if (r.changes === 0) return false;
-  await signedPost("sms", env.SMS_WEBHOOK_URL,
+  const { ok } = await signedPost("sms", env.SMS_WEBHOOK_URL,
     { to: lead.phone, body: render(SMS_TEMPLATES[template], lead), external_id: lead.id, template },
     `SMS ${template} → ${lead.phone}`, lead.id);
-  return true;
+  if (!ok) forgetSends(lead.id, [template], "sms");
+  return ok;
 }</script>
 
 <script type="text/plain" id="code-calendly">// src/webhooks/calendly.ts
+// Calendly reports a reschedule as a cancellation of the old invitee plus a new booking,
+// in either order, so each booking is tracked by its invitee uri (lead.call_uri).
+/** Everything that belongs to one booking. Cleared on cancel so the next booking gets its own. */
+const PER_BOOKING = ["booking-confirmed", "reminder-24h", "reminder-1h"] as const;
+
 app.post("/", async (c) => {
-  const raw = await c.req.text();
-  if (!verifyTimestamped(raw, c.req.header("calendly-webhook-signature"), env.CALENDLY_SIGNING_KEY)) {
-    return c.json({ error: "invalid signature" }, 401);
-  }
-  // … (parse the body)
-  const { event, payload } = parsed.data;
-
+  const evt = await readSigned(c, verify, Body);
+  if (evt instanceof Response) return evt;
   // Including the event name keeps a booking and its later cancellation distinct.
-  if (!firstTime("calendly", `${event}:${payload.uri}`)) return c.json({ ok: true, duplicate: true });
+  return once(c, "calendly", `${evt.event}:${evt.payload.uri}`, () => handle(c, evt));
+});
 
+async function handle(c: Context, evt: Event) {
+  const { event, payload } = evt;
   // The lead id we put in the booking link comes back as utm_content; email is the fallback.
   const utm = payload.tracking?.utm_content;
-  let lead = (utm ? leads.findById(utm) : null) ?? leads.findByEmail(payload.email);
+  const lead = (utm ? leads.findById(utm) : null) ?? leads.findByEmail(payload.email);
   if (!lead) {
-    // … (log it and answer ok: "no matching lead")
+    emit({ dir: "in", source: "calendly", summary: `Calendly ${event} for unknown lead ${payload.email}`, data: evt });
+    return c.json({ ok: true, note: "no matching lead" });
   }
-  // …
+  emit({ dir: "in", source: "calendly", leadId: lead.id, summary: `Calendly ${event} ${payload.email}`, data: evt });
 
-  if (event === "invitee.canceled") {
-    await crm.sendEmail(lead, "rebook-link", { booking_url: `${env.CALENDLY_URL}?utm_content=${lead.id}` });
-    return c.json({ ok: true });
-  }
+  if (event === "invitee.canceled") await canceled(lead, payload);
+  else await created(lead, payload);
+  return c.json({ ok: true });
+}
+
+async function created(lead: Lead, payload: Event["payload"]) {
+  const rebooking = lead.stage === "CALL_BOOKED";
+  // A booking that arrives after the call or the purchase changes nothing, so it gets no confirmation.
+  if (!rebooking && !(await advance(lead.id, "CALL_BOOKED")).changed) return;
 
   const call_at = payload.scheduled_event.start_time;
-  // … (fill in first_name and email if the lead has none)
-  const result = await advance(lead.id, "CALL_BOOKED", { call_at });
-  // A booking that arrives after the lead already paid changes nothing, so it gets no confirmation.
-  if (result.changed) await crm.sendEmail(result.lead, "booking-confirmed", { call_at });
-  return c.json({ ok: true });
-});</script>
+  if (rebooking) forgetSends(lead.id, PER_BOOKING);
+  forgetSends(lead.id, ["rebook-link"]); // a later cancellation should offer the link again
+  const updated = leads.update(lead.id, {
+    call_at, call_uri: payload.uri,
+    first_name: lead.first_name ?? firstNameOf(payload.name),
+    email: lead.email ?? payload.email,
+  })!;
+  await crm.sendEmail(updated, "booking-confirmed", { call_at });
+}
+
+async function canceled(lead: Lead, payload: Event["payload"]) {
+  // Only the booking we're tracking counts: a late cancel of a call that was already moved,
+  // or a cancel after the call or the purchase, changes nothing.
+  const current = lead.stage === "CALL_BOOKED" && (!lead.call_uri || lead.call_uri === payload.uri);
+  if (!current) {
+    emit({ dir: "state", source: "calendly", leadId: lead.id, summary: "cancellation of a booking that is no longer current; ignored" });
+    return;
+  }
+  // With no call time the sequence job sends no reminders and never marks the call done.
+  leads.update(lead.id, { call_at: null, call_uri: null });
+  forgetSends(lead.id, PER_BOOKING);
+  // A reschedule's new booking is on its way; only a real cancellation gets the rebook link.
+  if (!payload.rescheduled) {
+    await crm.sendEmail(lead, "rebook-link", { booking_url: `${env.CALENDLY_URL}?utm_content=${lead.id}` });
+  }
+}</script>
 
 <script type="text/plain" id="code-stripe">// src/webhooks/stripe.ts
 // A completed checkout turns the lead into a customer. Once the stage is CUSTOMER the
 // timed sales emails stop (the sequence job keys on stage).
 app.post("/", async (c) => {
-  const raw = await c.req.text();
-  if (!verifyTimestamped(raw, c.req.header("stripe-signature"), env.STRIPE_WEBHOOK_SECRET)) {
-    return c.json({ error: "invalid signature" }, 401);
-  }
-  // … (parse the body)
-  const evt = parsed.data;
-
+  const evt = await readSigned(c, verify, Body); // "t=…,v1=…" over "<t>.<raw body>", 5 min tolerance
+  if (evt instanceof Response) return evt;
   if (evt.type !== "checkout.session.completed") return c.json({ ok: true, ignored: true });
-  if (!firstTime("stripe", evt.id)) return c.json({ ok: true, duplicate: true });
+  return once(c, "stripe", evt.id, () => handle(c, evt));
+});
 
+async function handle(c: Context, evt: z.infer<typeof Body>) {
   const session = evt.data.object;
   const details = session.customer_details;
   let lead = (session.client_reference_id ? leads.findById(session.client_reference_id) : null)
@@ -508,7 +547,7 @@ app.post("/", async (c) => {
   lead = leads.update(lead.id, {
     email: lead.email ?? details?.email ?? undefined,
     phone: lead.phone ?? details?.phone ?? undefined,
-    first_name: lead.first_name ?? details?.name?.trim().split(/\s+/)[0],
+    first_name: lead.first_name ?? firstNameOf(details?.name),
   })!;
 
   const result = await advance(lead.id, "CUSTOMER");
@@ -517,7 +556,7 @@ app.post("/", async (c) => {
     await sendSms(result.lead, "welcome");
   }
   return c.json({ ok: true });
-});</script>
+}</script>
 
 <script type="text/plain" id="code-bot">// src/onboarding/complete.ts
 // The finish line of onboarding, shared by the built-in chat page and the signed webhook
@@ -528,16 +567,18 @@ async function run(leadId: string, transcript: z.infer<typeof TranscriptSchema>)
 
   emit({ dir: "in", source: "onboarding", leadId, summary: `onboarding chat finished (${transcript.length} turns)` });
 
-  // Validate the AI's output before it touches the CRM or the builder.
-  const profile = IntakeProfile.parse(await ai.extractIntake(transcript));
-  const updated = leads.update(leadId, { business: profile })!;
+  // Validate the AI's output before it touches the CRM or the builder. The live agent already
+  // falls back to the rule-based one, so a failure here means the transcript lacks answers.
+  const profile = IntakeProfile.safeParse(await ai.extractIntake(transcript).catch(() => null));
+  if (!profile.success) throw new OnboardingError("transcript is missing required answers", 422);
+  const updated = leads.update(leadId, { business: profile.data })!;
   await crm.upsertContact(updated, {
-    business_name: profile.business_name,
-    niche: profile.niche,
-    ideal_customer: profile.ideal_customer,
-    brand_tone: profile.brand_tone,
+    business_name: profile.data.business_name,
+    niche: profile.data.niche,
+    ideal_customer: profile.data.ideal_customer,
+    brand_tone: profile.data.brand_tone,
   });
-  const job = await provision(leadId, profile);
+  const job = await provision(leadId, profile.data);
   await advance(leadId, "ONBOARDED");
   return done(job.id);
 }
@@ -551,14 +592,18 @@ const Body = z.object({
 });
 
 app.post("/", async (c) => {
-  // … (verify x-onboarding-signature, parse the body)
+  const body = await readSigned(c, verify, Body); // x-onboarding-signature
+  if (body instanceof Response) return body;
+  const { event_id, lead_id, transcript } = body;
+
   try {
-    // Reject before recording the event id: a provider that retries after the payment
-    // webhook lands must not be treated as a duplicate of the attempt that failed.
+    // A lead that hasn't paid yet is rejected without using up the event id, and so is any
+    // failed attempt (once() releases it), so the provider's retry is handled for real.
     requireCustomer(lead_id);
-    if (!firstTime("onboarding", event_id)) return c.json({ ok: true, duplicate: true });
-    const { nextUrl } = await completeOnboarding(lead_id, transcript);
-    return c.json({ ok: true, next: nextUrl });
+    return await once(c, "onboarding", event_id, async () => {
+      const { nextUrl } = await completeOnboarding(lead_id, transcript);
+      return c.json({ ok: true, next: nextUrl });
+    });
   } catch (e) {
     if (e instanceof OnboardingError) return c.json({ error: e.message }, e.status);
     throw e;
@@ -623,7 +668,7 @@ const NODES = {
       <p><code>OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CALL_DONE → CUSTOMER → ONBOARDED</code></p>
       <p>Stages only move forward. A repeated or late webhook can't restart a sequence or send a sales email to someone who already paid.</p>
       <p>A job that runs every minute sends whatever emails and texts are due for each lead's stage.</p>`,
-    payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "sms_opt_out": false, "business": null} },
+    payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "call_uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", "sms_opt_out": false, "business": null} },
   crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "contacts · stages · email", code: "code-crm",
     file: "src/connectors/crm.ts", endpoint: "→ CRM_WEBHOOK_URL",
     does: `<p>The CRM is the record people look at. The pipeline sends it four kinds of events:</p>

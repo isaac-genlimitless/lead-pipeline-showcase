@@ -16,6 +16,7 @@ export type Lead = {
   stage: Stage;
   stage_history: StageEntry[];
   call_at: string | null;
+  call_uri: string | null;
   sms_opt_out: boolean;
   business: Record<string, unknown> | null;
   created_at: string;
@@ -29,7 +30,7 @@ function toLead(r: Row | undefined): Lead | null {
   return {
     id: r.id, platform: r.platform, handle: r.handle, conversation_id: r.conversation_id ?? null,
     first_name: r.first_name ?? null, email: r.email ?? null, phone: r.phone ?? null,
-    stage: r.stage, stage_history: JSON.parse(r.stage_history), call_at: r.call_at ?? null,
+    stage: r.stage, stage_history: JSON.parse(r.stage_history), call_at: r.call_at ?? null, call_uri: r.call_uri ?? null,
     sms_opt_out: !!r.sms_opt_out, business: r.business_json ? JSON.parse(r.business_json) : null,
     created_at: r.created_at, updated_at: r.updated_at,
   };
@@ -65,7 +66,7 @@ export const leads = {
     (getDb().prepare("SELECT * FROM leads WHERE stage = ?").all(stage) as Row[]).map((r) => toLead(r)!),
 
   /** Patch plain fields. Stage changes must go through advance() in leadMachine.ts. */
-  update(id: string, patch: Partial<Pick<Lead, "conversation_id" | "first_name" | "email" | "phone" | "call_at" | "sms_opt_out" | "business">>) {
+  update(id: string, patch: Partial<Pick<Lead, "conversation_id" | "first_name" | "email" | "phone" | "call_at" | "call_uri" | "sms_opt_out" | "business">>) {
     const cols: string[] = [], vals: any[] = [];
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) continue;
@@ -90,8 +91,5 @@ export const leads = {
   stageAt: (lead: Lead, stage: Stage) => lead.stage_history.find((h) => h.stage === stage)?.at ?? null,
 };
 
-/** Returns true the first time an event id is seen, false on every retry after that. */
-export function firstTime(source: string, event_id: string) {
-  const r = getDb().prepare("INSERT OR IGNORE INTO seen_events (source, event_id, at) VALUES (?, ?, ?)").run(source, event_id, nowIso());
-  return r.changes > 0;
-}
+/** "Dana Ruiz" -> "Dana". Blank or missing names give undefined, never "". */
+export const firstNameOf = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || undefined;

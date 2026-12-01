@@ -1,7 +1,9 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fresh } from "./helpers";
-import { leads, firstTime } from "../src/core/leads";
+import { Hono } from "hono";
+import { leads } from "../src/core/leads";
+import { once } from "../src/lib/webhook";
 import { advance } from "../src/core/leadMachine";
 import { outbox } from "../src/lib/outbound";
 import { crm } from "../src/connectors/crm";
@@ -26,9 +28,18 @@ test("the same handle maps to the same lead", () => {
   assert.equal(a.id, b.id);
 });
 
-test("events are idempotent", () => {
-  assert.equal(firstTime("aop", "evt_1"), true);
-  assert.equal(firstTime("aop", "evt_1"), false);
+test("events are handled once, and a failed attempt can be retried", async () => {
+  let runs = 0, fail = true;
+  const app = new Hono().post("/", (c) => once(c, "aop", "evt_1", async () => {
+    runs++;
+    if (fail) throw new Error("boom");
+    return c.json({ ok: true });
+  }));
+  assert.equal((await app.request("/", { method: "POST" })).status, 500);
+  fail = false;
+  assert.deepEqual(await (await app.request("/", { method: "POST" })).json(), { ok: true });
+  assert.deepEqual(await (await app.request("/", { method: "POST" })).json(), { ok: true, duplicate: true });
+  assert.equal(runs, 2);
 });
 
 test("emails and texts are never sent twice, and STOP is respected", async () => {

@@ -16,6 +16,7 @@ export const verifyHmac = (body: string, signature: string | undefined, secret: 
 /**
  * Timestamped scheme used by Stripe and Calendly: header "t=<unix>,v1=<hex>",
  * where hex = HMAC-SHA256 of "<t>.<raw body>". Rejects anything older than `toleranceSec`.
+ * While a secret is being rotated the header carries several v1 entries; any one may match.
  */
 export function signTimestamped(body: string, secret: string, t = Math.floor(Date.now() / 1000)) {
   return `t=${t},v1=${hmac(`${t}.${body}`, secret)}`;
@@ -26,8 +27,14 @@ export function verifyTimestamped(
   toleranceSec = 300, nowSec = Math.floor(Date.now() / 1000),
 ) {
   if (!header) return false;
-  const parts = Object.fromEntries(header.split(",").map((p) => p.trim().split("=") as [string, string]));
-  const t = Number(parts.t);
-  if (!t || !parts.v1 || Math.abs(nowSec - t) > toleranceSec) return false;
-  return safeEqual(hmac(`${t}.${body}`, secret), parts.v1);
+  let t = NaN;
+  const v1: string[] = [];
+  for (const part of header.split(",")) {
+    const i = part.indexOf("="), key = part.slice(0, i).trim(), value = part.slice(i + 1).trim();
+    if (key === "t") t = Number(value);
+    else if (key === "v1") v1.push(value);
+  }
+  if (!Number.isInteger(t) || !v1.length || Math.abs(nowSec - t) > toleranceSec) return false;
+  const want = hmac(`${t}.${body}`, secret);
+  return v1.some((sig) => safeEqual(want, sig));
 }
