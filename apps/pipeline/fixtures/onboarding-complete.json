@@ -1,0 +1,21 @@
+{
+  "event_id": "evt_onb_001",
+  "lead_id": "{{lead_id}}",
+  "completed_at": "2026-12-01T16:20:00Z",
+  "transcript": [
+    { "role": "bot", "text": "What is your business name?" },
+    { "role": "customer", "text": "Coastal Fit Studio" },
+    { "role": "bot", "text": "What niche or industry are you in?" },
+    { "role": "customer", "text": "Small-group fitness training" },
+    { "role": "bot", "text": "What is the main offer you want to sell?" },
+    { "role": "customer", "text": "An 8-week starter program, three small-group sessions a week with a coach" },
+    { "role": "bot", "text": "Who is your ideal customer?" },
+    { "role": "customer", "text": "Busy parents aged 30 to 45 who want to get back in shape but have little time" },
+    { "role": "bot", "text": "How many new leads per month would you like to get?" },
+    { "role": "customer", "text": "About 40 a month" },
+    { "role": "bot", "text": "Which brand tone fits you best: friendly, premium, direct or playful?" },
+    { "role": "customer", "text": "Friendly" },
+    { "role": "bot", "text": "Is there anything you want us to avoid, such as words, topics or styles?" },
+    { "role": "customer", "text": "Please avoid \"no pain no gain\" and any before/after photos" }
+  ]
+}
