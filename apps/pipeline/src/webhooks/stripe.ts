@@ -21,7 +21,7 @@ const Body = z.object({
   data: z.object({
     object: z.object({
       client_reference_id: z.string().nullish(),
-      payment_status: z.enum(["paid", "unpaid", "no_payment_required"]).nullish(),
+      payment_status: z.string().nullish(), // "paid", "unpaid" or "no_payment_required"
       customer_details: z.object({
         email: z.string().nullish(),
         phone: z.string().nullish(),
