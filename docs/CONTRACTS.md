@@ -4,7 +4,7 @@ Branches build against these. Change them only in the core branch.
 
 ## Lead stages (`src/core/stages.ts`)
 `OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CALL_DONE → CUSTOMER → ONBOARDED`
-(`CONTACT_CAPTURED → CUSTOMER` and `CALL_BOOKED → CUSTOMER` are also allowed: people can pay before or without a call.)
+(Also allowed: `REPLIED → CALL_BOOKED`, `REPLIED → CUSTOMER`, `CONTACT_CAPTURED → CUSTOMER`, `CALL_BOOKED → CUSTOMER`: people book or pay through a forwarded link, before giving details, or without a call.)
 Change stage only with `advance(id, to, { call_at? })` from `src/core/leadMachine.ts`. It ignores moves that aren't allowed and mirrors each change to the CRM.
 
 ## Stores (`src/core/leads.ts`)
