@@ -1,15 +1,16 @@
 // Inbound webhook from Stripe: a completed checkout turns the lead into a customer.
 // Once the stage is CUSTOMER the timed sales emails stop (the sequence job keys on stage).
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { env } from "../config";
 import { crm } from "../connectors/crm";
 import { sendSms } from "../connectors/sms";
 import { advance } from "../core/leadMachine";
-import { firstTime, leads } from "../core/leads";
+import { firstNameOf, leads } from "../core/leads";
 import { emit } from "../lib/events";
 import { verifyTimestamped } from "../lib/sign";
 import { onboardingLink } from "../lib/tokens";
+import { once, readSigned } from "../lib/webhook";
 
 // Every field of the session is optional so events we ignore still parse.
 const Body = z.object({
@@ -27,23 +28,19 @@ const Body = z.object({
   }),
 });
 
+const verify = (raw: string, c: Context) =>
+  verifyTimestamped(raw, c.req.header("stripe-signature"), env.STRIPE_WEBHOOK_SECRET);
+
 const app = new Hono();
 
 app.post("/", async (c) => {
-  const raw = await c.req.text();
-  if (!verifyTimestamped(raw, c.req.header("stripe-signature"), env.STRIPE_WEBHOOK_SECRET)) {
-    return c.json({ error: "invalid signature" }, 401);
-  }
-
-  let json: unknown;
-  try { json = JSON.parse(raw); } catch { return c.json({ error: "body is not JSON" }, 400); }
-  const parsed = Body.safeParse(json);
-  if (!parsed.success) return c.json({ error: `${parsed.error.issues[0].path.join(".")}: ${parsed.error.issues[0].message}` }, 400);
-  const evt = parsed.data;
-
+  const evt = await readSigned(c, verify, Body);
+  if (evt instanceof Response) return evt;
   if (evt.type !== "checkout.session.completed") return c.json({ ok: true, ignored: true });
-  if (!firstTime("stripe", evt.id)) return c.json({ ok: true, duplicate: true });
+  return once(c, "stripe", evt.id, () => handle(c, evt));
+});
 
+async function handle(c: Context, evt: z.infer<typeof Body>) {
   const session = evt.data.object;
   const details = session.customer_details;
   let lead = (session.client_reference_id ? leads.findById(session.client_reference_id) : null)
@@ -58,7 +55,7 @@ app.post("/", async (c) => {
   lead = leads.update(lead.id, {
     email: lead.email ?? details?.email ?? undefined,
     phone: lead.phone ?? details?.phone ?? undefined,
-    first_name: lead.first_name ?? details?.name?.trim().split(/\s+/)[0],
+    first_name: lead.first_name ?? firstNameOf(details?.name),
   })!;
 
   const result = await advance(lead.id, "CUSTOMER");
@@ -67,6 +64,6 @@ app.post("/", async (c) => {
     await sendSms(result.lead, "welcome");
   }
   return c.json({ ok: true });
-});
+}
 
 export default app;

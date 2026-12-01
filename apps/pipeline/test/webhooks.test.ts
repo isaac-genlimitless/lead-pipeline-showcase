@@ -178,11 +178,13 @@ test("Calendly: a booking after the lead already paid gets no confirmation", asy
   assert.equal(emails("booking-confirmed").length, 0);
 });
 
-test("Calendly: a cancellation sends the rebook link", async () => {
+test("Calendly: a cancellation clears the call and sends the rebook link", async () => {
   const lead = await capturedLead();
+  await postWebhook("calendly", withLead("calendly-invitee-created.json", lead.id));
   await postWebhook("calendly", withLead("calendly-invitee-canceled.json", lead.id));
   const [mail] = emails("rebook-link");
   assert.equal(mail.data.vars.booking_url, BOOKING(lead.id));
+  assert.equal(leads.findById(lead.id)!.call_at, null);
 });
 
 test("Calendly: an unknown invitee is acknowledged with a note", async () => {

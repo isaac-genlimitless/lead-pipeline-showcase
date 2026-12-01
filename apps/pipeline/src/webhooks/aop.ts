@@ -1,15 +1,16 @@
 // Inbound webhook from the automated outreach platform (AOP): our cold openers going out
 // and prospects replying. A reply is the start of the pipeline: draft, send, capture contact.
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { env } from "../config";
 import { ai } from "../ai";
 import { aop } from "../connectors/aop";
 import { crm } from "../connectors/crm";
 import { advance } from "../core/leadMachine";
-import { firstTime, leads } from "../core/leads";
+import { leads } from "../core/leads";
 import { emit } from "../lib/events";
 import { verifyHmac } from "../lib/sign";
+import { once, readSigned } from "../lib/webhook";
 
 const Body = z.object({
   event_id: z.string().min(1),
@@ -24,19 +25,15 @@ const Body = z.object({
 
 const app = new Hono();
 
+const verify = (raw: string, c: Context) => verifyHmac(raw, c.req.header("x-aop-signature"), env.AOP_SECRET);
+
 app.post("/", async (c) => {
-  // Verify against the exact bytes we received, before trusting anything in them.
-  const raw = await c.req.text();
-  if (!verifyHmac(raw, c.req.header("x-aop-signature"), env.AOP_SECRET)) return c.json({ error: "invalid signature" }, 401);
+  const evt = await readSigned(c, verify, Body);
+  if (evt instanceof Response) return evt;
+  return once(c, "aop", evt.event_id, () => handle(c, evt));
+});
 
-  let json: unknown;
-  try { json = JSON.parse(raw); } catch { return c.json({ error: "body is not JSON" }, 400); }
-  const parsed = Body.safeParse(json);
-  if (!parsed.success) return c.json({ error: `${parsed.error.issues[0].path.join(".")}: ${parsed.error.issues[0].message}` }, 400);
-  const evt = parsed.data;
-
-  if (!firstTime("aop", evt.event_id)) return c.json({ ok: true, duplicate: true });
-
+async function handle(c: Context, evt: z.infer<typeof Body>) {
   if (evt.type === "message.sent") {
     // The AOP confirms our opener went out. This is where a lead is born.
     const lead = leads.upsertByHandle(evt.platform, evt.handle, evt.conversation_id);
@@ -53,7 +50,7 @@ app.post("/", async (c) => {
 
   emit({ dir: "in", source: "aop", summary: `AOP ${evt.type} ignored`, data: evt });
   return c.json({ ok: true, ignored: true });
-});
+}
 
 async function handleReply(evt: z.infer<typeof Body>) {
   let lead = leads.upsertByHandle(evt.platform, evt.handle, evt.conversation_id);
@@ -61,6 +58,13 @@ async function handleReply(evt: z.infer<typeof Body>) {
   leads.appendMessage(lead.id, "prospect", evt.text);
   emit({ dir: "in", source: "aop", leadId: lead.id, summary: `AOP reply from ${evt.handle}: ${evt.text.slice(0, 60)}`, data: evt });
   if (lead.stage === "OUTREACH_SENT") lead = (await advance(lead.id, "REPLIED")).lead;
+
+  // The setter sells. Someone who already paid gets a person, not a booking link.
+  if (lead.stage === "CUSTOMER" || lead.stage === "ONBOARDED") {
+    await crm.logConversation(lead, evt.text, "[customer message, handed to the team]");
+    emit({ dir: "state", source: "aop", leadId: lead.id, summary: "Message from a customer handed to the team; nothing sent" });
+    return;
+  }
 
   // Calendly hands utm_content back on the booking, which is how we match it to this lead.
   const booking_url = `${env.CALENDLY_URL}?utm_content=${lead.id}`;
@@ -75,8 +79,12 @@ async function handleReply(evt: z.infer<typeof Body>) {
   await aop.sendMessage(lead, draft.message);
   await crm.logConversation(lead, evt.text, draft.message);
 
-  // Someone asking to stop gets a polite close and nothing more.
-  if (draft.intent === "unsubscribe") return;
+  // Someone asking to stop gets a polite close and nothing more, and the opt-out is recorded.
+  if (draft.intent === "unsubscribe") {
+    lead = leads.update(lead.id, { sms_opt_out: true })!;
+    await crm.upsertContact(lead, { opted_out: true });
+    return;
+  }
 
   const { email, phone, first_name } = draft.contact ?? {};
   if (!((email && !lead.email) || (phone && !lead.phone))) return;
@@ -85,8 +93,9 @@ async function handleReply(evt: z.infer<typeof Body>) {
     email: lead.email ?? email, phone: lead.phone ?? phone, first_name: lead.first_name ?? first_name,
   })!;
   await crm.upsertContact(lead);
-  await advance(lead.id, "CONTACT_CAPTURED");
-  if (!draft.message.includes(booking_url)) await aop.sendMessage(lead, `Here's the link to pick a time: ${booking_url}`);
+  const { changed } = await advance(lead.id, "CONTACT_CAPTURED");
+  // A lead who already booked doesn't need the link again.
+  if (changed && !draft.message.includes(booking_url)) await aop.sendMessage(lead, `Here's the link to pick a time: ${booking_url}`);
 }
 
 export default app;

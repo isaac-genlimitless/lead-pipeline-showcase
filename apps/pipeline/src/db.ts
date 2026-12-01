@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS leads (
   stage           TEXT NOT NULL,
   stage_history   TEXT NOT NULL DEFAULT '[]',   -- JSON [{stage, at}]
   call_at         TEXT,
+  call_uri        TEXT,                         -- the Calendly invitee behind call_at
   sms_opt_out     INTEGER NOT NULL DEFAULT 0,
   business_json   TEXT,                         -- IntakeProfile after onboarding
   created_at      TEXT NOT NULL,

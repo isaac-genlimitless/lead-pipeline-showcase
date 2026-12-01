@@ -25,17 +25,25 @@ export const crm = {
 
   /**
    * Send an email template through the CRM. Each (lead, template) is sent at most once;
-   * returns false if it was already sent.
+   * returns false if it was already sent. A send the CRM rejects is not recorded, so the
+   * sequence job tries it again on its next tick.
    */
   async sendEmail(lead: Lead, template: string, vars: Record<string, unknown> = {}) {
     const r = getDb().prepare("INSERT OR IGNORE INTO sends (lead_id, channel, template, at) VALUES (?, 'email', ?, ?)")
       .run(lead.id, template, nowIso());
     if (r.changes === 0) return false;
-    await post("email.send", { external_id: lead.id, to: lead.email, template, vars: { first_name: lead.first_name, ...vars } },
+    const { ok } = await post("email.send", { external_id: lead.id, to: lead.email, template, vars: { first_name: lead.first_name, ...vars } },
       `CRM email.send ${template}`, lead.id);
-    return true;
+    if (!ok) forgetSends(lead.id, [template], "email");
+    return ok;
   },
 };
+
+/** Let these templates go out again, e.g. a rebooked call gets its own confirmation and reminders. */
+export function forgetSends(leadId: string, templates: readonly string[], channel?: "email" | "sms") {
+  const del = getDb().prepare("DELETE FROM sends WHERE lead_id = ? AND template = ? AND channel = coalesce(?, channel)");
+  for (const t of templates) del.run(leadId, t, channel ?? null);
+}
 
 export const wasSent = (leadId: string, channel: "email" | "sms", template: string) =>
   !!getDb().prepare("SELECT 1 FROM sends WHERE lead_id = ? AND channel = ? AND template = ?").get(leadId, channel, template);
