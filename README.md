@@ -6,7 +6,7 @@ with a customized account. It connects seven platforms, and every connection is 
 | Platform | Direction | What it does here |
 |---|---|---|
 | Outreach platform (Facebook, Instagram, LinkedIn) | in + out | Sends openers, reports replies, sends the AI's answers |
-| CRM (GoHighLevel) | out | Contact record, conversation log, pipeline stage, email sending |
+| CRM | out | Contact record, conversation log, pipeline stage, email sending |
 | Email (via the CRM) | out | Booking confirmation, reminders, 4-day follow-up, welcome |
 | SMS | out | 1-hour call reminder, welcome text |
 | Calendly | in | Booked and cancelled calls |
