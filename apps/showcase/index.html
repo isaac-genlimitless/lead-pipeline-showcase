@@ -1,5 +1,11 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Multiagent Sales Pipeline</title>
+<meta name="description" content="An interactive map of a multi-agent sales pipeline: seven platforms, one lead's path from a cold DM to a customized account. Inspect every webhook, payload and line of code, or stream live events from a running pipeline.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Multiagent Sales Pipeline">
+<meta property="og:description" content="Click any block to see what it does, the data it sends and the code behind it. Press Play to watch one lead go from cold DM to customer, or connect to a running pipeline and watch it live.">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315201f'/%3E%3Ccircle cx='9' cy='16' r='3' fill='%233cc3b9'/%3E%3Ccircle cx='23' cy='9' r='3' fill='%23f2a24c'/%3E%3Ccircle cx='23' cy='23' r='3' fill='%23a891f2'/%3E%3Cpath d='M9 16L23 9M9 16L23 23' stroke='%23e3ebe9' stroke-width='1.5' fill='none'/%3E%3C/svg%3E">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -121,7 +127,21 @@ pre.code .c { color: var(--code-com); font-style: italic; } pre.code .s { color:
 .log .t { color: var(--code-com); font-variant-numeric: tabular-nums; }
 .log .inb { color: var(--code-key); } .log .outb { color: var(--code-str); } .log .aib { color: #c3b2ff; }
 .log .empty { color: var(--code-com); display: block; }
+
+/* Live mode: connect control, status pill, extra log colours */
+.live { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; padding-top: 10px; border-top: 1px dashed var(--line); }
+.live .eyebrow { flex: 1 0 100%; }
+.live input { flex: 1 1 220px; min-width: 0; font: 400 12.5px var(--f-mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 10px; }
+.live input:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.pill { font: 500 12px var(--f-mono); border: 1px solid var(--line-strong); border-radius: 999px; padding: 4px 10px; color: var(--muted); background: var(--bg); white-space: nowrap; }
+.pill[data-state="live"] { color: var(--in); border-color: var(--in); }
+.pill[data-state="connecting"] { color: var(--signal); border-color: var(--signal); }
+.pill[data-state="disconnected"] { color: var(--out); border-color: var(--out); }
+.live-msg { flex: 1 0 100%; margin: 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.log .stb { color: #9fe0a8; } .log .jobb { color: var(--code-com); }
 footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+footer a { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -156,6 +176,13 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
           <button id="next">Next step</button>
           <button id="reset">Reset</button>
           <span class="status" id="status">Lead stage: —</span>
+          <form class="live" id="live-form" autocomplete="off">
+            <div class="eyebrow">Connect to a running pipeline</div>
+            <input id="live-url" type="url" inputmode="url" spellcheck="false" aria-label="Pipeline URL" placeholder="http://localhost:8787">
+            <button type="submit" id="live-btn">Connect</button>
+            <span class="pill" id="live-pill" data-state="scripted" role="status">Scripted</span>
+            <p class="live-msg" id="live-msg"></p>
+          </form>
         </div>
       </section>
       <div class="lower">
@@ -184,7 +211,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
       <div class="tab-body" id="p-body"></div>
     </aside>
   </div>
-  <footer>Repo layout: <code>apps/pipeline</code> (webhook server, connectors, AI schemas, lead state, jobs) and <code>apps/showcase</code> (this page, served from GitHub Pages). Account-builder internals are redacted.</footer>
+  <footer>Source: <a href="https://github.com/isaac-genlimitless/lead-pipeline-showcase">github.com/isaac-genlimitless/lead-pipeline-showcase</a>. Repo layout: <code>apps/pipeline</code> (webhook server, connectors, AI schemas, lead state, jobs) and <code>apps/showcase</code> (this page, served from GitHub Pages). Account-builder internals are redacted.</footer>
 </div>
 
 <!-- ============ code snippets (plain text, highlighted at runtime) ============ -->
@@ -661,6 +688,7 @@ function packet(edgeId, reverse, delay) {
   }, delay));
 }
 let logStarted = false;
+let liveActive = false; // true while connecting/connected; declared early because runStep reads it
 function log(t, kind, text) {
   const box = $("log");
   if (!logStarted) { box.innerHTML = ""; logStarted = true; }
@@ -681,13 +709,14 @@ function setStage(stage) {
 }
 let pos = -1;
 function runStep(i) {
+  if (liveActive) return; // scripted playback is paused while a live stream drives the page
   pos = i;
   const s = STEPS[i];
   document.querySelectorAll(".step").forEach((li, k) => { li.classList.toggle("active", k === i); li.classList.toggle("done", k < i); });
   select(s.focus);
   setStage(s.stage);
   s.hops.forEach(([eid, rev], k) => packet(eid, rev, k * 420));
-  s.log.forEach(([kind, text], k) => setTimeout(() => log(s.t, kind, text), k * 420));
+  s.log.forEach(([kind, text], k) => setTimeout(() => { if (!liveActive) log(s.t, kind, text); }, k * 420));
 }
 let timer = null;
 function stop() { clearInterval(timer); timer = null; $("play").textContent = "▶ Play the flow"; }
@@ -710,5 +739,120 @@ $("reset").onclick = () => { reset(); $("svg").classList.remove("dim"); };
 
 select("core");
 $("svg").classList.remove("dim");
+
+// ---------- live mode ----------
+// Streams PipelineEvents from a running apps/pipeline server (GET /events, Server-Sent Events)
+// and replays each one on the same diagram, log and stage list the scripted mode uses.
+
+// Event source -> diagram edge. Sources without an edge (core, jobs) just pulse the core node.
+const SOURCE_EDGE = {
+  aop: "aop-core", calendly: "cal-core", stripe: "stripe-core", onboarding: "bot-core",
+  ai: "ai-core", crm: "core-crm", sms: "core-sms", provision: "core-builder",
+};
+const LIVE_LOG = { in: ["inb", "←"], out: ["outb", "→"], ai: ["aib", "AI"], state: ["stb", "●"], job: ["jobb", "⚙"] };
+const MAX_LIVE_ROWS = 400;
+const DEFAULT_API = "http://localhost:8787";
+let liveSource = null;
+
+function setLive(state, msg) {
+  const label = { scripted: "Scripted", connecting: "Connecting", live: "Live", disconnected: "Disconnected" }[state];
+  $("live-pill").dataset.state = state;
+  $("live-pill").textContent = label;
+  $("live-msg").textContent = msg;
+  $("live-btn").textContent = state === "connecting" || state === "live" ? "Disconnect" : "Connect";
+  const busy = liveActive;
+  $("play").disabled = $("next").disabled = busy;
+  document.querySelectorAll(".step").forEach((li) => { li.style.opacity = busy ? ".55" : ""; li.style.pointerEvents = busy ? "none" : ""; });
+}
+
+// Returns a normalised base URL (no trailing slash), or null if the input isn't http(s).
+function parseApi(raw) {
+  try {
+    const u = new URL(raw.trim());
+    return /^https?:$/.test(u.protocol) ? u.origin + u.pathname.replace(/\/+$/, "") : null;
+  } catch { return null; }
+}
+
+const IDLE_HINT = "Optional. Streams real events from a pipeline on your machine: run npm run dev in apps/pipeline first. This page can reach http://localhost even when served over https.";
+
+function fail(reason) {
+  if (liveSource) { liveSource.close(); liveSource = null; }
+  liveActive = false;
+  setLive("disconnected", `${reason} The pipeline must be running (npm run dev in apps/pipeline).`);
+}
+
+function disconnect() {
+  if (liveSource) { liveSource.close(); liveSource = null; }
+  liveActive = false;
+  setLive("scripted", IDLE_HINT);
+}
+
+function connect() {
+  const base = parseApi($("live-url").value);
+  if (!base) return fail("That is not a valid http(s) URL.");
+  // Browsers block plain-http requests from https pages, except to localhost.
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(base).hostname);
+  if (location.protocol === "https:" && base.startsWith("http:") && !local)
+    return fail("Browsers block an https page from calling a plain http address; use http://localhost or an https URL.");
+
+  reset(); // also stops scripted playback
+  liveActive = true;
+  $("log").innerHTML = '<span class="empty">Connected. Waiting for events from the pipeline…</span>';
+  setLive("connecting", `Connecting to ${base}…`);
+
+  let opened = false;
+  const es = (liveSource = new EventSource(base + "/events"));
+  es.onopen = () => { opened = true; setLive("live", `Streaming events from ${base}. Send a webhook to the pipeline to see it here.`); };
+  es.onmessage = (m) => { try { onLiveEvent(JSON.parse(m.data)); } catch { /* ignore a malformed message */ } };
+  es.onerror = () => {
+    if (es !== liveSource) return;
+    // Never opened: wrong URL, server down or CORS. Opened before: the browser retries by itself.
+    if (!opened) fail(`Could not connect to ${base}.`);
+    else setLive("connecting", "Connection lost. Retrying…");
+  };
+}
+
+const hhmm = (iso) => {
+  const d = new Date(iso);
+  return isNaN(d) ? "--:--" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+};
+
+function pulseNode(id) {
+  const n = nodeEls[id];
+  n.classList.add("pulse");
+  setTimeout(() => n.classList.remove("pulse"), 600);
+}
+
+function onLiveEvent(ev) {
+  const [kind, mark] = LIVE_LOG[ev.dir] || LIVE_LOG.job;
+  log(hhmm(ev.at), kind, `${mark} ${ev.source}: ${ev.summary}`);
+  const box = $("log");
+  while (box.children.length > MAX_LIVE_ROWS) box.removeChild(box.firstChild);
+
+  const edge = SOURCE_EDGE[ev.source];
+  if (ev.dir === "state" || ev.dir === "job" || !edge) {
+    pulseNode("core");
+  } else if (ev.dir === "ai") {
+    packet(edge, true, 0); packet(edge, false, 700);       // out to the model and back
+  } else {
+    // "in" travels toward the core, "out" away from it. Edges are drawn platform->core
+    // for inbound platforms and core->platform for outbound ones, so flip when they disagree.
+    const towardCoreIsForward = EDGES[edge].to === "core";
+    packet(edge, (ev.dir === "in") !== towardCoreIsForward, 0);
+  }
+  // Emails leave through the CRM, so an email.send also lights the CRM -> Email link.
+  if (ev.source === "crm" && /email\.send/.test(ev.summary)) packet("crm-email", false, 450);
+
+  const to = ev.dir === "state" && ev.data && ev.data.to;
+  if (typeof to === "string" && document.querySelector(`.stage-row[data-stage="${to}"]`)) setStage(to);
+}
+
+$("live-form").addEventListener("submit", (ev) => { ev.preventDefault(); liveActive ? disconnect() : connect(); });
+{
+  const param = new URLSearchParams(location.search).get("api");
+  $("live-url").value = param || DEFAULT_API;
+  setLive("scripted", IDLE_HINT);
+  if (param) connect(); // auto-connect only when the link asked for it
+}
 </script>
 </body></html>
