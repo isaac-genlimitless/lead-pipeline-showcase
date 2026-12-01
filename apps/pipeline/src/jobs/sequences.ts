@@ -35,7 +35,8 @@ async function callBooked(lead: Lead, did: Did) {
 
   if (t < callAt) {
     // A booking made inside the last 24h already got its confirmation; a "see you tomorrow" would be noise.
-    const bookedAt = leads.stageAt(lead, "CALL_BOOKED");
+    // This is when the current booking was made, so a late reschedule counts as a fresh booking.
+    const bookedAt = lead.call_booked_at ?? leads.stageAt(lead, "CALL_BOOKED");
     const bookedEarlyEnough = bookedAt !== null && Date.parse(bookedAt) < callAt - reminder24h.before;
     // Once the 1h window opens the 24h reminder is stale; sending both at once reads as spam.
     const in24hWindow = t >= callAt - reminder24h.before && t < callAt - reminder1h.before;

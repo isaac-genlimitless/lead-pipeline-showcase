@@ -10,7 +10,7 @@ with a customized account. It connects seven platforms, and every connection is 
 | Email (via the CRM) | out | Booking confirmation, reminders, 4-day follow-up, welcome |
 | SMS | out | 1-hour call reminder, welcome text |
 | Calendly | in | Booked and cancelled calls |
-| Stripe | in | Completed checkout: stops the sales emails, starts onboarding |
+| Stripe | in | Paid checkout (including delayed ACH payments): stops the sales emails, starts onboarding |
 | Onboarding chat | in | Interviews the new customer, hands the profile to the account builder |
 
 AI agents read the conversations and fill typed schemas. The pipeline validates every field
@@ -40,7 +40,7 @@ Requires Node 22.13+.
 cd apps/pipeline
 npm ci
 npm run demo      # replays one lead's whole journey and prints every event
-npm test          # 82 tests, including the full journey end to end
+npm test          # 87 tests, including the full journey end to end
 ```
 
 The demo output, trimmed:

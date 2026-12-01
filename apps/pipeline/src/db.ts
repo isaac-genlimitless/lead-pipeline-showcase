@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS leads (
   stage_history   TEXT NOT NULL DEFAULT '[]',   -- JSON [{stage, at}]
   call_at         TEXT,
   call_uri        TEXT,                         -- the Calendly invitee behind call_at
+  call_booked_at  TEXT,                         -- when that booking was made
   sms_opt_out     INTEGER NOT NULL DEFAULT 0,
   business_json   TEXT,                         -- IntakeProfile after onboarding
   created_at      TEXT NOT NULL,
@@ -66,6 +67,17 @@ CREATE TABLE IF NOT EXISTS provision_jobs (
 );
 `;
 
+// Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an existing file
+// untouched, so a database saved by an older version gets them here.
+const ADDED_COLUMNS = { leads: ["call_uri TEXT", "call_booked_at TEXT"] };
+
+function migrate(d: DatabaseSync) {
+  for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
+    const have = new Set((d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+    for (const col of cols) if (!have.has(col.split(" ")[0])) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
+  }
+}
+
 let db: DatabaseSync | null = null;
 
 export function getDb() {
@@ -73,6 +85,7 @@ export function getDb() {
     db = new DatabaseSync(env.DB_PATH);
     db.exec("PRAGMA foreign_keys = ON;");
     db.exec(SCHEMA);
+    migrate(db);
   }
   return db;
 }

@@ -169,3 +169,82 @@ test("a Stripe header with no timestamp or a forged v1 is rejected", async () =>
     assert.equal(res.status, 401, h);
   }
 });
+
+test("an unpaid checkout (ACH and other delayed methods) waits for async_payment_succeeded", async () => {
+  const id = await captured();
+  const pending = withLead("stripe-checkout-completed.json", id, (o) => { o.data.object.payment_status = "unpaid"; });
+  const res = await postWebhook("stripe", pending);
+  assert.deepEqual(await res.json(), { ok: true, pending: true });
+  assert.equal(leads.findById(id)!.stage, "CONTACT_CAPTURED");
+  assert.equal(emails("welcome-start-onboarding").length, 0);
+
+  await postWebhook("stripe", withLead("stripe-checkout-completed.json", id, (o) => {
+    o.id = "evt_async_ok"; o.type = "checkout.session.async_payment_succeeded";
+  }));
+  assert.equal(leads.findById(id)!.stage, "CUSTOMER");
+  assert.equal(emails("welcome-start-onboarding").length, 1);
+});
+
+test("a failed delayed payment changes nothing", async () => {
+  const id = await captured();
+  await postWebhook("stripe", withLead("stripe-checkout-completed.json", id, (o) => {
+    o.type = "checkout.session.async_payment_failed"; o.data.object.payment_status = "unpaid";
+  }));
+  assert.equal(leads.findById(id)!.stage, "CONTACT_CAPTURED");
+});
+
+test("a booking with a call time that isn't a date is rejected, not stored", async () => {
+  const id = await captured();
+  const res = await postWebhook("calendly", withLead("calendly-invitee-created.json", id, (o) => {
+    o.payload.scheduled_event.start_time = "not-a-date";
+  }));
+  assert.equal(res.status, 400);
+  assert.equal(leads.findById(id)!.stage, "CONTACT_CAPTURED");
+  // Calendly's own format, with microseconds, still parses.
+  const ok = await postWebhook("calendly", withLead("calendly-invitee-created.json", id, (o) => {
+    o.payload.scheduled_event.start_time = "2026-12-03T17:00:00.000000Z";
+  }));
+  assert.equal(ok.status, 200);
+});
+
+test("a reschedule to a time less than 24h away gets no 24h reminder", async () => {
+  const id = await captured();
+  await postWebhook("calendly", withLead("calendly-invitee-created.json", id, (o) => {
+    o.payload.scheduled_event.start_time = "2026-12-05T15:00:00Z";
+  }));
+  setClock("2026-12-04T20:00:00Z");
+  await postWebhook("calendly", withLead("calendly-invitee-canceled.json", id, (o) => { o.payload.rescheduled = true; }));
+  await postWebhook("calendly", withLead("calendly-invitee-created.json", id, (o) => {
+    o.payload.uri = "https://api.calendly.com/scheduled_events/NEW/invitees/NEW";
+    o.payload.scheduled_event.start_time = "2026-12-05T10:00:00Z"; // 14h away
+  }));
+  await tick();
+  assert.equal(emails("booking-confirmed").length, 2);
+  assert.equal(emails("reminder-24h").length, 0);
+  setClock("2026-12-05T09:10:00Z");
+  await tick();
+  assert.equal(emails("reminder-1h").length, 1);
+});
+
+test("a database saved before call_uri and call_booked_at existed gets them on open", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { resetDb } = await import("../src/db");
+  const file = join(mkdtempSync(join(tmpdir(), "lp-")), "old.db");
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE leads (id TEXT PRIMARY KEY, platform TEXT NOT NULL, handle TEXT NOT NULL, conversation_id TEXT,
+    first_name TEXT, email TEXT, phone TEXT, stage TEXT NOT NULL, stage_history TEXT NOT NULL DEFAULT '[]', call_at TEXT,
+    sms_opt_out INTEGER NOT NULL DEFAULT 0, business_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (platform, handle))`);
+  old.close();
+  const saved = env.DB_PATH;
+  try {
+    env.DB_PATH = file;
+    const cols = (resetDb().prepare("PRAGMA table_info(leads)").all() as { name: string }[]).map((c) => c.name);
+    assert.ok(cols.includes("call_uri") && cols.includes("call_booked_at"));
+  } finally {
+    env.DB_PATH = saved;
+    resetDb();
+  }
+});
