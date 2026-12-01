@@ -1,0 +1,714 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Multiagent Sales Pipeline</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+</head><body>
+<style>
+/* Layout: schematic board (left) + inspector panel (right, sticky); journey + event log under the board. */
+:root {
+  --bg: #f3f5f4; --surface: #ffffff; --ink: #15201f; --muted: #5b6967; --line: #d3dad8; --line-strong: #aab6b3;
+  --in: #0a7c77; --out: #b35f06; --ai: #6a4cb0; --core: #15201f; --signal: #e07a10;
+  --code-bg: #142120; --code-fg: #dce7e4; --code-com: #7f9692; --code-str: #f1b36b; --code-key: #7fd6cf;
+  --redact: #26302f;
+  --f-display: "Familjen Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1413; --surface: #16201f; --ink: #e3ebe9; --muted: #92a29f; --line: #2a3735; --line-strong: #465855;
+  --in: #3cc3b9; --out: #f2a24c; --ai: #a891f2; --core: #e3ebe9; --signal: #ffad4d;
+  --code-bg: #0a1010; --code-fg: #dce7e4; --code-com: #6f8682; --code-str: #f1b36b; --code-key: #7fd6cf;
+  --redact: #c9d3d1; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1413; --surface: #16201f; --ink: #e3ebe9; --muted: #92a29f; --line: #2a3735; --line-strong: #465855;
+  --in: #3cc3b9; --out: #f2a24c; --ai: #a891f2; --core: #e3ebe9; --signal: #ffad4d;
+  --code-bg: #0a1010; --code-fg: #dce7e4; --code-com: #6f8682; --code-str: #f1b36b; --code-key: #7fd6cf;
+  --redact: #c9d3d1; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1320px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(26px, 3.4vw, 38px); font-weight: 700; }
+h2 { font-size: 18px; font-weight: 600; }
+.eyebrow { font: 500 11px/1 var(--f-mono); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+header { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: flex-end; justify-content: space-between; margin-bottom: 20px; }
+header .intro { display: grid; gap: 8px; max-width: 62ch; }
+header p { margin: 0; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; border: 2px solid currentColor; }
+.sw.in { color: var(--in); } .sw.out { color: var(--out); } .sw.ai { color: var(--ai); } .sw.red { color: var(--redact); background: repeating-linear-gradient(45deg, var(--redact) 0 2px, transparent 2px 4px); }
+.mode { font: 500 12px var(--f-mono); color: var(--in); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; background: var(--surface); }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 980px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.board { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.board-scroll { overflow-x: auto; }
+.board svg { display: block; width: 100%; min-width: 760px; height: auto;
+  background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 20px 20px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
+button { font: 500 13px var(--f-body); color: var(--ink); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+button:hover { border-color: var(--ink); }
+button:focus-visible, .node:focus-visible, .step:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.controls .status { margin-left: auto; font: 400 12px var(--f-mono); color: var(--muted); }
+
+/* SVG */
+.edge { fill: none; stroke: var(--line-strong); stroke-width: 2; transition: stroke .25s, opacity .25s; }
+.edge.hot { stroke: var(--signal); stroke-width: 3; }
+.edge-label { font: 500 10.5px var(--f-mono); fill: var(--muted); }
+.node { cursor: pointer; }
+.node rect.box { fill: var(--surface); stroke-width: 2; transition: opacity .25s; }
+.node .title { font: 600 15px var(--f-display); fill: var(--ink); }
+.node .sub { font: 400 11.5px var(--f-body); fill: var(--muted); }
+.node .tag { font: 500 9.5px var(--f-mono); letter-spacing: .08em; }
+.node.in rect.box { stroke: var(--in); } .node.in .tag { fill: var(--in); }
+.node.out rect.box { stroke: var(--out); } .node.out .tag { fill: var(--out); }
+.node.ai rect.box { stroke: var(--ai); } .node.ai .tag { fill: var(--ai); }
+.node.core rect.box { stroke: var(--core); stroke-width: 2.5; } .node.core .tag { fill: var(--muted); }
+.node.red rect.box { stroke: var(--redact); stroke-dasharray: 5 4; } .node.red .tag { fill: var(--muted); }
+.node.sel rect.box { stroke-width: 3.5; filter: drop-shadow(0 3px 10px rgba(0,0,0,.18)); }
+.node.pulse rect.box { stroke: var(--signal); }
+.dim .node:not(.lit) { opacity: .35; } .dim .edge:not(.lit) { opacity: .25; } .dim .edge-label:not(.lit) { opacity: .25; }
+.stage-pill { font: 500 11px var(--f-mono); fill: var(--signal); }
+.packet { fill: var(--signal); }
+
+/* Inspector */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); display: grid; min-width: 0; }
+@media (max-width: 980px) { .panel { position: static; } }
+.panel-head { padding: 18px 18px 12px; display: grid; gap: 6px; border-bottom: 1px solid var(--line); }
+.panel-head h2 { font-size: 22px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 500 11.5px var(--f-mono); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; color: var(--muted); background: var(--bg); overflow-wrap: anywhere; }
+.chip.kind-in { color: var(--in); border-color: var(--in); } .chip.kind-out { color: var(--out); border-color: var(--out); }
+.chip.kind-ai { color: var(--ai); border-color: var(--ai); }
+.tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; background: none; border-radius: 0; padding: 10px 10px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--signal); }
+.tab-body { padding: 16px 18px 20px; min-width: 0; }
+.tab-body p { margin: 0 0 10px; }
+.tab-body ul { margin: 0 0 12px; padding-left: 18px; }
+.tab-body li { margin-bottom: 4px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; margin-top: 12px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--f-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+pre.code { margin: 0; background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 14px 16px; overflow-x: auto;
+  font: 400 12.5px/1.6 var(--f-mono); max-height: 520px; }
+pre.code .c { color: var(--code-com); font-style: italic; } pre.code .s { color: var(--code-str); } pre.code .k { color: var(--code-key); }
+.code-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font: 400 12px var(--f-mono); color: var(--muted); }
+.code-meta button { padding: 4px 10px; font-size: 12px; }
+.next-card { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 14px; margin-top: 12px; display: grid; gap: 8px; }
+.next-card ol { margin: 0; padding-left: 18px; }
+.bar { display: inline-block; height: .9em; background: var(--redact); border-radius: 2px; vertical-align: middle; }
+
+/* Journey + log */
+.lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin-top: 20px; }
+@media (max-width: 720px) { .lower { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; min-width: 0; }
+.card h2 { margin-bottom: 10px; }
+.journey { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: s; }
+.step { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 8px 8px; border-radius: 8px; cursor: pointer; align-items: start; }
+.step:hover { background: var(--bg); }
+.step .n { font: 500 12px var(--f-mono); color: var(--muted); border: 1px solid var(--line-strong); border-radius: 50%; width: 26px; height: 26px; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.step b { font-weight: 600; display: block; font-size: 14px; }
+.step span.d { color: var(--muted); font-size: 13px; }
+.step.active { background: var(--bg); } .step.active .n { background: var(--signal); border-color: var(--signal); color: #1a1004; }
+.step.done .n { border-color: var(--in); color: var(--in); }
+.log { font: 400 12.5px/1.55 var(--f-mono); background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; height: 420px; overflow: auto; }
+.log div { padding: 2px 0; display: grid; grid-template-columns: 92px 1fr; gap: 10px; }
+.log .t { color: var(--code-com); font-variant-numeric: tabular-nums; }
+.log .inb { color: var(--code-key); } .log .outb { color: var(--code-str); } .log .aib { color: #c3b2ff; }
+.log .empty { color: var(--code-com); display: block; }
+footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="intro">
+      <div class="eyebrow">GenLimitless · system showcase</div>
+      <h1>Multiagent Sales Pipeline</h1>
+      <p>Seven platforms, one lead's path from a cold DM to a customized account. Click any block or step to see what it does, the data it sends, and the code behind it. Press <b>Play</b> to watch one lead go through.</p>
+    </div>
+    <div style="display:grid; gap:10px; justify-items:start">
+      <div class="legend">
+        <span><i class="sw in"></i>Inbound webhook</span>
+        <span><i class="sw out"></i>Outbound webhook</span>
+        <span><i class="sw ai"></i>AI schema filler</span>
+        <span><i class="sw red"></i>Redacted</span>
+      </div>
+      <span class="mode">● showcase mode: connections post to recorded fixtures, no live sends or charges</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div style="min-width:0">
+      <section class="board" aria-label="Pipeline diagram">
+        <div class="board-scroll">
+          <svg id="svg" viewBox="0 0 1000 560" role="img" aria-label="Connections between the pipeline core and each platform">
+            <g id="edges"></g><g id="nodes"></g><g id="packets"></g>
+          </svg>
+        </div>
+        <div class="controls">
+          <button class="primary" id="play">▶ Play the flow</button>
+          <button id="next">Next step</button>
+          <button id="reset">Reset</button>
+          <span class="status" id="status">Lead stage: —</span>
+        </div>
+      </section>
+      <div class="lower">
+        <section class="card">
+          <h2>One lead's journey</h2>
+          <ol class="journey" id="journey"></ol>
+        </section>
+        <section class="card">
+          <h2>Event log</h2>
+          <div class="log" id="log" aria-live="polite"><span class="empty">Press Play or click a step. Every webhook in and out shows up here.</span></div>
+        </section>
+      </div>
+    </div>
+
+    <aside class="panel" aria-label="Inspector">
+      <div class="panel-head">
+        <div class="eyebrow" id="p-eyebrow"></div>
+        <h2 id="p-title"></h2>
+        <div class="chips" id="p-chips"></div>
+      </div>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-overview" aria-selected="true" data-tab="overview">What it does</button>
+        <button role="tab" id="tab-payload" aria-selected="false" data-tab="payload">Payload</button>
+        <button role="tab" id="tab-code" aria-selected="false" data-tab="code">Code</button>
+      </div>
+      <div class="tab-body" id="p-body"></div>
+    </aside>
+  </div>
+  <footer>Repo layout: <code>apps/pipeline</code> (webhook server, connectors, AI schemas, lead state, jobs) and <code>apps/showcase</code> (this page, served from GitHub Pages). Account-builder internals are redacted.</footer>
+</div>
+
+<!-- ============ code snippets (plain text, highlighted at runtime) ============ -->
+<script type="text/plain" id="code-aop">// apps/pipeline/src/webhooks/aop.ts
+// POST /webhooks/aop  — a prospect replied on Facebook, Instagram or LinkedIn.
+// The pipeline never talks to those platforms. The outreach platform (AOP) does.
+app.post("/webhooks/aop", verifySignature("AOP_SECRET"), async (c) => {
+  const evt = AopReplyEvent.parse(await c.req.json());
+  if (await seen(evt.event_id)) return c.json({ ok: true }); // webhooks repeat; ignore dupes
+
+  const lead = await leads.upsertByHandle(evt.platform, evt.handle);
+  await leads.appendMessage(lead.id, "prospect", evt.text);
+  await leads.advance(lead.id, "REPLIED");
+
+  const draft = await ai.draftReply(lead);                  // -> ReplyDraft schema
+  await aop.sendMessage(evt.conversation_id, draft.message);
+  await crm.logConversation(lead, evt.text, draft.message);
+
+  if (draft.contact?.email || draft.contact?.phone) {
+    await crm.upsertContact(lead, draft.contact);
+    await leads.advance(lead.id, "CONTACT_CAPTURED");
+    await aop.sendMessage(evt.conversation_id, bookingMessage(lead)); // Calendly link
+  }
+  return c.json({ ok: true });
+});
+
+// apps/pipeline/src/connectors/aop.ts — the outbound side
+export const aop = {
+  sendMessage: (conversation_id: string, text: string) =>
+    signedPost(env.AOP_WEBHOOK_URL, { action: "send_message", conversation_id, text }),
+};</script>
+
+<script type="text/plain" id="code-ai">// apps/pipeline/src/ai/schemas.ts
+// The AI never calls a platform. It only fills schemas, and the pipeline
+// validates every field before anything is sent anywhere.
+export const ReplyDraft = z.object({
+  message: z.string().max(600),
+  intent: z.enum(["interested", "question", "not_now", "unsubscribe"]),
+  contact: z.object({
+    email: z.string().email().optional(),
+    phone: z.string().regex(/^\+?[0-9]{10,15}$/).optional(),
+    first_name: z.string().optional(),
+  }).optional(),
+  handoff_to_human: z.boolean(),
+});
+
+// apps/pipeline/src/ai/agents.ts
+export async function draftReply(lead: Lead) {
+  const res = await claude.messages.create({
+    model: "claude-sonnet-5-5",
+    max_tokens: 800,
+    system: SETTER_PROMPT,                 // tone, offer, when to ask for contact info
+    messages: toMessages(lead.thread),
+    tools: [schemaTool("reply_draft", ReplyDraft)],
+    tool_choice: { type: "tool", name: "reply_draft" },
+  });
+  return ReplyDraft.parse(toolInput(res)); // throws if the model returns junk
+}
+
+// Same pattern for onboarding: transcript in, IntakeProfile out.
+export const fillSchema = <T>(schema: z.ZodType<T>, transcript: Turn[]) =>
+  extract(schema, transcript);</script>
+
+<script type="text/plain" id="code-core">// apps/pipeline/src/core/leadMachine.ts
+// One row per lead. Webhooks move it forward. Nothing moves it backward,
+// so a late or repeated webhook can't restart a sequence.
+export const STAGES = [
+  "OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED",
+  "CALL_DONE", "CUSTOMER", "ONBOARDED",
+] as const;
+type Stage = typeof STAGES[number];
+
+const allowed: Record<Stage, Stage[]> = {
+  OUTREACH_SENT:    ["REPLIED"],
+  REPLIED:          ["CONTACT_CAPTURED"],
+  CONTACT_CAPTURED: ["CALL_BOOKED", "CUSTOMER"],
+  CALL_BOOKED:      ["CALL_DONE", "CUSTOMER"],
+  CALL_DONE:        ["CUSTOMER"],
+  CUSTOMER:         ["ONBOARDED"],
+  ONBOARDED:        [],
+};
+
+export async function advance(id: string, to: Stage, extra = {}) {
+  const lead = await db.lead.find(id);
+  if (lead.stage === to || !allowed[lead.stage].includes(to)) return lead;
+  await db.lead.update(id, { stage: to, ...extra, [`${to.toLowerCase()}_at`]: now() });
+  await crm.setStage(lead, to);               // keep the CRM pipeline in sync
+  await events.emit({ lead: id, stage: to }); // feeds the showcase event log
+}
+
+// apps/pipeline/src/server.ts
+const app = new Hono();
+app.route("/webhooks", webhooks);   // aop, calendly, stripe, onboarding
+cron("*/15 * * * *", sequences.tick); // reminders + follow-up emails</script>
+
+<script type="text/plain" id="code-crm">// apps/pipeline/src/connectors/crm.ts
+// Outbound webhook into GoHighLevel. The CRM is the record people look at;
+// the pipeline is what decides what happens next.
+export const crm = {
+  upsertContact: (lead: Lead, c: Contact) => post("contact.upsert", {
+    external_id: lead.id, email: c.email, phone: c.phone, first_name: c.first_name,
+    source: lead.platform, social_handle: lead.handle,
+  }),
+  logConversation: (lead: Lead, inbound: string, outbound: string) =>
+    post("conversation.log", { external_id: lead.id, inbound, outbound }),
+  setStage: (lead: Lead, stage: Stage) =>
+    post("pipeline.stage", { external_id: lead.id, stage }),
+  sendEmail: (lead: Lead, template: string, vars = {}) =>
+    post("email.send", { external_id: lead.id, template, vars }),
+};
+
+async function post(event: string, data: object) {
+  const body = JSON.stringify({ event, data, sent_at: new Date().toISOString() });
+  return fetch(env.CRM_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-signature": hmac(body) },
+    body,
+  });
+}</script>
+
+<script type="text/plain" id="code-email">// apps/pipeline/src/jobs/sequences.ts
+// Emails go out through the CRM webhook. The pipeline picks which one and when.
+export const SEQUENCES = {
+  reminders: [
+    { when: "on_booking", template: "booking-confirmed" },
+    { when: "call-24h",   template: "reminder-24h" },
+    { when: "call-1h",    template: "reminder-1h" },
+  ],
+  sales:   [1, 2, 3, 4].map((day) => ({ day, template: `post-call-day-${day}` })),
+  welcome: [
+    { day: 0, template: "welcome-start-onboarding" }, // holds the chatbot link
+    { day: 2, template: "welcome-check-in" },
+  ],
+};
+
+// Runs every 15 minutes. A lead only gets the sequence that matches its stage,
+// so the moment Stripe marks it CUSTOMER, the sales emails stop.
+export async function tick() {
+  for (const lead of await db.lead.dueForEmail()) {
+    const step = nextStep(lead, SEQUENCES);
+    if (!step || (await db.sends.has(lead.id, step.template))) continue;
+    await crm.sendEmail(lead, step.template, { first_name: lead.first_name });
+    await db.sends.record(lead.id, step.template);
+  }
+}</script>
+
+<script type="text/plain" id="code-sms">// apps/pipeline/src/connectors/sms.ts
+// Outbound webhook to the SMS provider. Used for the 1-hour call reminder
+// and the welcome text after purchase.
+export async function sendSms(lead: Lead, template: SmsTemplate) {
+  if (!lead.phone || lead.sms_opt_out) return;   // a STOP reply sets sms_opt_out
+  const text = render(template, lead);
+  await fetch(env.SMS_WEBHOOK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-signature": hmac(text) },
+    body: JSON.stringify({ to: lead.phone, body: text, external_id: lead.id }),
+  });
+}
+
+export const SMS = {
+  reminder: "Hi {{first_name}}, quick reminder: our call is at {{call_time}}. Reply STOP to opt out.",
+  welcome:  "Welcome aboard, {{first_name}}! Check your email for your setup link.",
+};</script>
+
+<script type="text/plain" id="code-calendly">// apps/pipeline/src/webhooks/calendly.ts
+// POST /webhooks/calendly  — invitee.created / invitee.canceled
+app.post("/webhooks/calendly", verifyCalendly, async (c) => {
+  const { event, payload } = await c.req.json();
+  const lead = await leads.findByEmail(payload.email);
+  if (!lead) return c.json({ ok: true, note: "unknown invitee" });
+
+  if (event === "invitee.created") {
+    await leads.advance(lead.id, "CALL_BOOKED", {
+      call_at: payload.scheduled_event.start_time,
+    });
+    await crm.sendEmail(lead, "booking-confirmed");
+    await scheduleReminders(lead);   // 24h email, 1h email + SMS
+  }
+  if (event === "invitee.canceled") {
+    await crm.sendEmail(lead, "rebook-link");
+  }
+  return c.json({ ok: true });
+});
+
+// apps/pipeline/src/jobs/callDone.ts
+// 45 minutes after call_at, mark the call done. That starts the 4-day sales emails.
+export const markCallsDone = () =>
+  db.lead.where({ stage: "CALL_BOOKED", call_at_before: minutesAgo(45) })
+    .each((l) => leads.advance(l.id, "CALL_DONE"));</script>
+
+<script type="text/plain" id="code-stripe">// apps/pipeline/src/webhooks/stripe.ts
+// POST /webhooks/stripe  — checkout.session.completed (test-mode fixture in the showcase)
+app.post("/webhooks/stripe", async (c) => {
+  const evt = stripe.webhooks.constructEvent(
+    await c.req.text(), c.req.header("stripe-signature")!, env.STRIPE_WHSEC,
+  );
+  if (evt.type !== "checkout.session.completed") return c.json({ ok: true });
+
+  const session = evt.data.object;
+  const lead = (await leads.findById(session.client_reference_id))
+            ?? (await leads.findByEmail(session.customer_details.email));
+
+  await leads.advance(lead.id, "CUSTOMER");      // sales sequence stops here
+  await crm.sendEmail(lead, "welcome-start-onboarding", {
+    onboarding_url: onboardingLink(lead),        // signed, single-use token
+  });
+  await sendSms(lead, "welcome");
+  return c.json({ ok: true });
+});</script>
+
+<script type="text/plain" id="code-bot">// apps/pipeline/src/webhooks/onboarding.ts
+// The welcome email links to /onboard/:token, a short chat that interviews the
+// new customer about their business. When the profile is complete it posts here.
+app.post("/webhooks/onboarding", verifyToken, async (c) => {
+  const { lead_id, transcript } = await c.req.json();
+
+  const profile = await ai.fillSchema(IntakeProfile, transcript);
+  await crm.upsertContact(await leads.findById(lead_id), {
+    business_name: profile.business_name, niche: profile.niche,
+  });
+
+  const job = await builder.provision(lead_id, profile);  // internals redacted
+  await leads.advance(lead_id, "ONBOARDED");
+  return c.json({ ok: true, next: `/welcome/${job.id}` });
+});
+
+export const IntakeProfile = z.object({
+  business_name: z.string(),
+  niche: z.string(),
+  offer: z.string(),
+  ideal_customer: z.string(),
+  monthly_lead_goal: z.number().int(),
+  brand_tone: z.enum(["friendly", "premium", "direct", "playful"]),
+  must_avoid: z.array(z.string()).default([]),
+});</script>
+
+<script type="text/plain" id="code-builder">// apps/pipeline/src/provision/index.ts
+// The real account builder is GenLimitless. Its internals are not public.
+export async function provision(leadId: string, profile: IntakeProfile) {
+  ████████████ ██████████████████ ████████
+  ███████ ██████████ ███████(profile)
+  ██████████████ ████████ ██████████ ███████
+  ████████ ███████████████
+  return { id: ████████, status: "queued" };
+}
+
+// What the customer sees instead: /welcome/:jobId
+// a "what happens next" page that polls the job status.</script>
+
+<script>
+const NODES = {
+  aop:      { x: 30,  y: 70,  w: 170, h: 66, kind: "in",  tag: "IN + OUT · WEBHOOK", title: "Outreach Platform", sub: "Facebook · Instagram · LinkedIn", code: "code-aop",
+    file: "src/webhooks/aop.ts", endpoint: "POST /webhooks/aop  ·  → AOP send API",
+    does: `<p>The outreach platform (AOP) runs the social accounts. It sends the cold openers on Facebook, Instagram and LinkedIn. When someone replies, it calls this pipeline with a webhook.</p>
+      <p>The pipeline has no direct connection to any social network. Everything social goes through the AOP.</p>
+      <ul><li><b>In:</b> <code>message.received</code> when a prospect replies</li><li><b>Out:</b> <code>send_message</code> with the AI-written reply, and later the booking link</li></ul>`,
+    payload: { event_id: "aop_evt_8f21", type: "message.received", platform: "instagram", handle: "@coastal.fit.studio", conversation_id: "conv_5520", text: "Yeah we've been looking for help with leads. How does it work?", received_at: "2026-12-01T15:04:11Z" } },
+  calendly: { x: 30,  y: 190, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Calendly", sub: "booking link + booked events", code: "code-calendly",
+    file: "src/webhooks/calendly.ts", endpoint: "POST /webhooks/calendly",
+    does: `<p>The AI sends the prospect a Calendly link. When they book, Calendly fires <code>invitee.created</code>. The pipeline moves the lead to <b>CALL_BOOKED</b>, sends a confirmation email, and schedules reminders.</p>
+      <p>45 minutes after the call time, a job marks the call done. That starts the 4-day follow-up emails.</p>`,
+    payload: { event: "invitee.created", payload: { email: "dana@coastalfit.co", name: "Dana Ruiz", scheduled_event: { start_time: "2026-12-03T17:00:00Z", name: "Growth Strategy Call" }, tracking: { utm_content: "lead_7c1e" } } } },
+  stripe:   { x: 30,  y: 330, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Stripe", sub: "checkout.session.completed", code: "code-stripe",
+    file: "src/webhooks/stripe.ts", endpoint: "POST /webhooks/stripe",
+    does: `<p>When the lead pays, Stripe calls the pipeline. This is the switch in the whole flow:</p>
+      <ul><li>The lead moves to <b>CUSTOMER</b>, so the sales emails stop on the next tick.</li><li>The welcome email goes out with a private link to the onboarding chat.</li><li>A welcome SMS goes out.</li></ul>
+      <p>In the showcase this replays a recorded test-mode event. Nothing is charged.</p>`,
+    payload: { id: "evt_test_1Q8x", type: "checkout.session.completed", data: { object: { id: "cs_test_a1b2", client_reference_id: "lead_7c1e", amount_total: 199700, currency: "usd", customer_details: { email: "dana@coastalfit.co", name: "Dana Ruiz" } } } } },
+  bot:      { x: 30,  y: 460, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Onboarding Chat", sub: "collects business info", code: "code-bot",
+    file: "src/webhooks/onboarding.ts", endpoint: "POST /webhooks/onboarding",
+    does: `<p>The welcome email links to a short chat that interviews the new customer about their business: what they sell, who they sell to, their goals, their tone.</p>
+      <p>When the chat is done, the transcript comes back into the pipeline. The AI turns it into an <code>IntakeProfile</code>, the CRM is updated, and the account builder takes over.</p>`,
+    payload: { lead_id: "lead_7c1e", completed_at: "2026-12-05T10:22:40Z", transcript: [{ role: "bot", text: "What's the name of your business?" }, { role: "customer", text: "Coastal Fit Studio" }, { role: "bot", text: "Who's your ideal client?" }, { role: "customer", text: "Busy parents 30-45 who want small-group training" }, { role: "…", text: "6 more turns" }] } },
+  ai:       { x: 400, y: 40,  w: 200, h: 70, kind: "ai",  tag: "AI · SCHEMA FILLER", title: "AI Agents", sub: "reply setter · extractor · intake", code: "code-ai",
+    file: "src/ai/schemas.ts · src/ai/agents.ts", endpoint: "internal (Claude API)",
+    does: `<p>The AI reads conversations and fills in schemas. It never calls a platform itself. The pipeline checks every field before anything is sent.</p>
+      <ul><li><b>Reply setter:</b> reads the DM thread and writes the next message. Returns a <code>ReplyDraft</code>.</li>
+      <li><b>Contact extractor:</b> spots an email or phone number in the reply and puts it in <code>contact</code>, which is what triggers the CRM upsert.</li>
+      <li><b>Intake agent:</b> turns the onboarding chat into an <code>IntakeProfile</code> for the account builder.</li></ul>`,
+    payload: { tool: "reply_draft", input: { message: "Love that. We set up the whole lead flow for studios like yours. Easiest is a quick 20-min call. What's the best email to send the link to?", intent: "interested", contact: null, handoff_to_human: false } } },
+  core:     { x: 400, y: 190, w: 200, h: 210, kind: "core", tag: "PIPELINE CORE", title: "Pipeline Core", sub: "webhook router · lead state · jobs", code: "code-core",
+    file: "src/core/leadMachine.ts · src/server.ts", endpoint: "Hono server on the GenLimitless box",
+    does: `<p>The hub. Every webhook comes in here and every outbound call leaves from here. It keeps one row per lead with a single <b>stage</b>:</p>
+      <p><code>OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CALL_DONE → CUSTOMER → ONBOARDED</code></p>
+      <p>Stages only move forward. A repeated or late webhook can't restart a sequence or send a sales email to someone who already paid.</p>
+      <p>A 15-minute job sends whatever emails are due for each lead's stage.</p>`,
+    payload: { id: "lead_7c1e", stage: "CALL_BOOKED", platform: "instagram", handle: "@coastal.fit.studio", first_name: "Dana", email: "dana@coastalfit.co", phone: "+15125550142", call_at: "2026-12-03T17:00:00Z", replied_at: "2026-12-01T15:04:11Z", contact_captured_at: "2026-12-01T15:31:02Z" } },
+  crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "GoHighLevel", code: "code-crm",
+    file: "src/connectors/crm.ts", endpoint: "→ CRM_WEBHOOK_URL",
+    does: `<p>GoHighLevel is the record people look at. The pipeline sends it four kinds of events:</p>
+      <ul><li><code>contact.upsert</code>: email, phone, social handle</li><li><code>conversation.log</code>: every DM in and out</li><li><code>pipeline.stage</code>: keeps the CRM pipeline matched to the lead's stage</li><li><code>email.send</code>: which email template to send</li></ul>`,
+    payload: { event: "contact.upsert", data: { external_id: "lead_7c1e", email: "dana@coastalfit.co", phone: "+15125550142", first_name: "Dana", source: "instagram", social_handle: "@coastal.fit.studio" }, sent_at: "2026-12-01T15:31:02Z" } },
+  email:    { x: 800, y: 190, w: 170, h: 66, kind: "out", tag: "OUTBOUND · VIA CRM", title: "Email", sub: "reminders · follow-up · welcome", code: "code-email",
+    file: "src/jobs/sequences.ts", endpoint: "→ CRM email.send",
+    does: `<p>Emails go out through the CRM webhook. The pipeline decides which email and when, based on the lead's stage:</p>
+      <ul><li><b>Booked:</b> confirmation, 24-hour and 1-hour reminders</li><li><b>Call done:</b> one follow-up a day for 4 days</li><li><b>Customer:</b> welcome email with the onboarding chat link, then a check-in</li></ul>
+      <p>Because the stage changes the moment Stripe reports a purchase, nobody gets a sales email after they've paid.</p>`,
+    payload: { event: "email.send", data: { external_id: "lead_7c1e", template: "post-call-day-2", vars: { first_name: "Dana" } } } },
+  sms:      { x: 800, y: 330, w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "SMS", sub: "reminders + welcome text", code: "code-sms",
+    file: "src/connectors/sms.ts", endpoint: "→ SMS_WEBHOOK_URL",
+    does: `<p>A webhook to the SMS provider. Two texts in the flow: the 1-hour call reminder, and the welcome text after purchase.</p>
+      <p>Anyone who replies STOP is opted out, and the pipeline checks that before every send.</p>`,
+    payload: { to: "+15125550142", body: "Welcome aboard, Dana! Check your email for your setup link.", external_id: "lead_7c1e" } },
+  builder:  { x: 800, y: 460, w: 170, h: 66, kind: "red", tag: "REDACTED", title: "Account Builder", sub: "GenLimitless provisioning", code: "code-builder",
+    file: "src/provision/index.ts", endpoint: "internal · redacted",
+    does: `<p>Takes the <code>IntakeProfile</code>, creates the customer's GenLimitless account, and customizes it from what they said in the onboarding chat. How it does that isn't public, so the showcase stops at the hand-off.</p>
+      <div class="next-card"><div class="eyebrow">What the customer sees · /welcome/:jobId</div>
+        <b>You're all set, Dana. Here's what happens next.</b>
+        <ol><li>Your account is being created.</li><li>We're setting it up for <b>Coastal Fit Studio</b>: your offer, your ideal client, your tone.</li><li>You'll get a login link by email within the hour.</li></ol>
+        <div><span class="bar" style="width:62%"></span> <span class="bar" style="width:24%"></span></div></div>`,
+    payload: { job_id: "████████", lead_id: "lead_7c1e", profile: { business_name: "Coastal Fit Studio", niche: "small-group fitness", offer: "8-week starter program", ideal_customer: "busy parents 30-45", monthly_lead_goal: 40, brand_tone: "friendly" }, steps: "████████████" } },
+};
+
+const C = NODES.core;
+const EDGES = {
+  "aop-core":     { from: "aop", to: "core", a: [200, 103], b: [400, 225], label: "replies / sends" },
+  "cal-core":     { from: "calendly", to: "core", a: [200, 223], b: [400, 275], label: "invitee.created" },
+  "stripe-core":  { from: "stripe", to: "core", a: [200, 363], b: [400, 325], label: "checkout.completed" },
+  "bot-core":     { from: "bot", to: "core", a: [200, 493], b: [400, 375], label: "intake transcript" },
+  "ai-core":      { from: "ai", to: "core", a: [500, 110], b: [500, 190], label: "", vertical: true },
+  "core-crm":     { from: "core", to: "crm", a: [600, 225], b: [800, 103], label: "contact · stage · log" },
+  "crm-email":    { from: "crm", to: "email", a: [885, 136], b: [885, 190], label: "", vertical: true },
+  "core-sms":     { from: "core", to: "sms", a: [600, 325], b: [800, 363], label: "sms send" },
+  "core-builder": { from: "core", to: "builder", a: [600, 375], b: [800, 493], label: "provision" },
+};
+
+// [edge, reverse?] pairs fire in order; log lines: [kind, text]
+const STEPS = [
+  { t: "Day 0 · 09:00", title: "Opener goes out", d: "The AOP sends a cold DM on Instagram.", stage: "OUTREACH_SENT", focus: "aop",
+    hops: [["aop-core", true]], log: [["outb", "→ AOP send_message  opener to @coastal.fit.studio"]] },
+  { t: "Day 0 · 15:04", title: "Prospect replies", d: "AOP posts the reply to /webhooks/aop.", stage: "REPLIED", focus: "aop",
+    hops: [["aop-core", false]], log: [["inb", "← AOP message.received  \"How does it work?\""]] },
+  { t: "Day 0 · 15:04", title: "AI writes the reply", d: "The reply setter returns a ReplyDraft.", stage: "REPLIED", focus: "ai",
+    hops: [["ai-core", true], ["ai-core", false]], log: [["aib", "AI ReplyDraft  intent=interested, asks for email"]] },
+  { t: "Day 0 · 15:05", title: "Reply sent and logged", d: "Back to the AOP, and a copy to the CRM.", stage: "REPLIED", focus: "crm",
+    hops: [["aop-core", true], ["core-crm", false]], log: [["outb", "→ AOP send_message  AI reply"], ["outb", "→ CRM conversation.log"]] },
+  { t: "Day 0 · 15:31", title: "Contact captured", d: "They share an email and phone. AI pulls them out; CRM contact created.", stage: "CONTACT_CAPTURED", focus: "ai",
+    hops: [["aop-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← AOP message.received  \"dana@coastalfit.co, 512-555-0142\""], ["aib", "AI ReplyDraft.contact  email + phone extracted"], ["outb", "→ CRM contact.upsert"]] },
+  { t: "Day 0 · 15:31", title: "Booking link sent", d: "The AI sends the Calendly link through the AOP.", stage: "CONTACT_CAPTURED", focus: "calendly",
+    hops: [["aop-core", true]], log: [["outb", "→ AOP send_message  Calendly link"]] },
+  { t: "Day 0 · 18:12", title: "Call booked", d: "Calendly webhook. Confirmation email; reminders scheduled.", stage: "CALL_BOOKED", focus: "calendly",
+    hops: [["cal-core", false], ["core-crm", false], ["crm-email", false]], log: [["inb", "← Calendly invitee.created  Dec 3, 11:00"], ["outb", "→ CRM email.send  booking-confirmed"], ["outb", "   scheduled: reminder-24h, reminder-1h, SMS reminder"]] },
+  { t: "Day 2 · 10:00", title: "Reminders", d: "24h and 1h emails, plus a 1h SMS.", stage: "CALL_BOOKED", focus: "sms",
+    hops: [["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["outb", "→ CRM email.send  reminder-24h"], ["outb", "→ CRM email.send  reminder-1h"], ["outb", "→ SMS  \"our call is at 11:00\""]] },
+  { t: "Day 2 · 11:45", title: "Follow-up emails", d: "Call done. One follow-up email a day, up to 4 days.", stage: "CALL_DONE", focus: "email",
+    hops: [["core-crm", false], ["crm-email", false]], log: [["outb", "→ CRM email.send  post-call-day-1"], ["outb", "→ CRM email.send  post-call-day-2"]] },
+  { t: "Day 4 · 14:20", title: "They buy", d: "Stripe webhook. Sales emails stop; welcome email + SMS.", stage: "CUSTOMER", focus: "stripe",
+    hops: [["stripe-core", false], ["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["inb", "← Stripe checkout.session.completed  $1,997 (test)"], ["outb", "   sales sequence stopped (day 3 and 4 skipped)"], ["outb", "→ CRM email.send  welcome-start-onboarding"], ["outb", "→ SMS  welcome"]] },
+  { t: "Day 5 · 10:22", title: "Onboarding chat", d: "Customer finishes the chat. AI builds the IntakeProfile.", stage: "CUSTOMER", focus: "bot",
+    hops: [["bot-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← onboarding transcript  10 turns"], ["aib", "AI IntakeProfile  Coastal Fit Studio, friendly tone"], ["outb", "→ CRM contact.upsert  business fields"]] },
+  { t: "Day 5 · 10:23", title: "Account built", d: "Hand-off to the account builder (redacted). Customer sees what's next.", stage: "ONBOARDED", focus: "builder",
+    hops: [["core-builder", false]], log: [["outb", "→ provision  ████████  /welcome/job_3f9 shown"]] },
+];
+
+const svgNS = "http://www.w3.org/2000/svg";
+const $ = (id) => document.getElementById(id);
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+
+// ---------- draw ----------
+const edgeEls = {};
+for (const [id, e] of Object.entries(EDGES)) {
+  const [x1, y1] = e.a, [x2, y2] = e.b;
+  const d = e.vertical ? `M${x1} ${y1} L${x2} ${y2}` : `M${x1} ${y1} C${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`;
+  const p = el("path", { d, class: "edge", id: "e-" + id }, $("edges"));
+  let lab = null;
+  if (e.label) {
+    const left = x1 < 400;
+    lab = el("text", { x: left ? x1 + 8 : x2 - 8, y: (left ? y1 : y2) - 8, class: "edge-label", "text-anchor": left ? "start" : "end" }, $("edges"));
+    lab.textContent = e.label;
+  }
+  edgeEls[id] = { p, lab };
+}
+const nodeEls = {};
+for (const [id, n] of Object.entries(NODES)) {
+  const g = el("g", { class: "node " + n.kind, tabindex: "0", role: "button", "aria-label": n.title }, $("nodes"));
+  el("rect", { class: "box", x: n.x, y: n.y, width: n.w, height: n.h, rx: 10 }, g);
+  const tag = el("text", { class: "tag", x: n.x + 14, y: n.y + 20 }, g); tag.textContent = n.tag;
+  const tt = el("text", { class: "title", x: n.x + 14, y: n.y + 41 }, g); tt.textContent = n.title;
+  const st = el("text", { class: "sub", x: n.x + 14, y: n.y + 57 }, g); st.textContent = n.sub;
+  if (id === "core") {
+    const stages = ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CALL_DONE", "CUSTOMER", "ONBOARDED"];
+    stages.forEach((s, i) => {
+      const t = el("text", { class: "sub stage-row", "data-stage": s, x: n.x + 14, y: n.y + 86 + i * 16, style: "font-family: var(--f-mono); font-size: 10.5px" }, g);
+      t.textContent = "○ " + s;
+    });
+  }
+  g.addEventListener("click", () => select(id));
+  g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(id); } });
+  nodeEls[id] = g;
+}
+
+// ---------- inspector ----------
+let current = "core", tab = "overview";
+function hl(src) {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const re = /(\/\/.*$)|("(?:[^"\\\n]|\\.)*"|`[^`\n]*`)|\b(const|let|await|async|export|function|return|if|else|import|from|type|new|for|of|as|continue)\b/gm;
+  let out = "", last = 0, m;
+  while ((m = re.exec(src))) {
+    out += esc(src.slice(last, m.index));
+    const cls = m[1] ? "c" : m[2] ? "s" : "k";
+    out += `<span class="${cls}">${esc(m[0])}</span>`;
+    last = re.lastIndex;
+  }
+  return out + esc(src.slice(last));
+}
+function renderPanel() {
+  const n = NODES[current];
+  $("p-eyebrow").textContent = n.tag;
+  $("p-title").textContent = n.title;
+  const kindChip = { in: "kind-in", out: "kind-out", ai: "kind-ai" }[n.kind] || "";
+  $("p-chips").innerHTML = `<span class="chip ${kindChip}">${n.endpoint}</span><span class="chip">${n.file}</span>`;
+  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  const body = $("p-body");
+  if (tab === "overview") {
+    const links = Object.entries(EDGES).filter(([, e]) => e.from === current || e.to === current)
+      .map(([, e]) => NODES[e.from === current ? e.to : e.from].title);
+    body.innerHTML = n.does + `<dl class="kv"><dt>Connects to</dt><dd>${links.join(" · ")}</dd><dt>Repo file</dt><dd>apps/pipeline/${n.file.split(" · ")[0]}</dd></dl>`;
+  } else if (tab === "payload") {
+    body.innerHTML = `<div class="code-meta"><span>Example ${n.kind === "out" ? "outbound" : n.kind === "in" ? "inbound" : "data"} payload</span></div><pre class="code">${hl(JSON.stringify(n.payload, null, 2))}</pre>`;
+  } else {
+    const src = $(n.code).textContent.replace(/^\n/, "");
+    body.innerHTML = `<div class="code-meta"><span>${n.file.split(" · ")[0]}</span><button id="copy">Copy</button></div><pre class="code" id="code-pre">${hl(src)}</pre>`;
+    $("copy").onclick = async () => {
+      try { await navigator.clipboard.writeText(src); $("copy").textContent = "Copied"; }
+      catch { const r = document.createRange(); r.selectNodeContents($("code-pre")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("copy").textContent = "Selected"; }
+    };
+  }
+}
+function select(id) {
+  current = id;
+  Object.entries(nodeEls).forEach(([k, g]) => g.classList.toggle("sel", k === id));
+  const svg = $("svg");
+  svg.classList.add("dim");
+  Object.values(nodeEls).forEach((g) => g.classList.remove("lit"));
+  Object.values(edgeEls).forEach(({ p, lab }) => { p.classList.remove("lit"); lab && lab.classList.remove("lit"); });
+  nodeEls[id].classList.add("lit");
+  for (const [eid, e] of Object.entries(EDGES)) if (e.from === id || e.to === id) {
+    edgeEls[eid].p.classList.add("lit"); edgeEls[eid].lab && edgeEls[eid].lab.classList.add("lit");
+    nodeEls[e.from].classList.add("lit"); nodeEls[e.to].classList.add("lit");
+  }
+  renderPanel();
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; renderPanel(); }));
+$("svg").addEventListener("click", (ev) => { if (ev.target === $("svg")) { $("svg").classList.remove("dim"); } });
+
+// ---------- journey + playback ----------
+const journey = $("journey");
+STEPS.forEach((s, i) => {
+  const li = document.createElement("li");
+  li.className = "step"; li.tabIndex = 0;
+  li.innerHTML = `<span class="n">${i + 1}</span><span><b>${s.title}</b><span class="d">${s.d}</span></span>`;
+  li.addEventListener("click", () => { stop(); runStep(i); });
+  li.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { stop(); runStep(i); } });
+  journey.appendChild(li);
+});
+
+function packet(edgeId, reverse, delay) {
+  return new Promise((res) => setTimeout(() => {
+    const { p } = edgeEls[edgeId];
+    p.classList.add("hot");
+    const n2 = nodeEls[reverse ? EDGES[edgeId].from : EDGES[edgeId].to];
+    n2.classList.add("pulse");
+    const done = () => { setTimeout(() => { p.classList.remove("hot"); n2.classList.remove("pulse"); }, 450); res(); };
+    if (reduced) return done();
+    const len = p.getTotalLength(), dot = el("circle", { r: 6, class: "packet" }, $("packets"));
+    const t0 = performance.now(), dur = 650;
+    (function frame(t) {
+      const k = Math.min(1, (t - t0) / dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const pt = p.getPointAtLength((reverse ? 1 - e : e) * len);
+      dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
+      if (k < 1) requestAnimationFrame(frame); else { dot.remove(); done(); }
+    })(t0);
+  }, delay));
+}
+let logStarted = false;
+function log(t, kind, text) {
+  const box = $("log");
+  if (!logStarted) { box.innerHTML = ""; logStarted = true; }
+  const row = document.createElement("div");
+  row.innerHTML = `<span class="t">${t}</span><span class="${kind}"></span>`;
+  row.lastChild.textContent = text;
+  box.appendChild(row); box.scrollTop = box.scrollHeight;
+}
+function setStage(stage) {
+  $("status").textContent = "Lead stage: " + stage;
+  const order = ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CALL_DONE", "CUSTOMER", "ONBOARDED"];
+  const idx = order.indexOf(stage);
+  document.querySelectorAll(".stage-row").forEach((t) => {
+    const i = order.indexOf(t.dataset.stage);
+    t.textContent = (i < idx ? "● " : i === idx ? "▶ " : "○ ") + t.dataset.stage;
+    t.classList.toggle("stage-pill", i === idx);
+  });
+}
+let pos = -1;
+function runStep(i) {
+  pos = i;
+  const s = STEPS[i];
+  document.querySelectorAll(".step").forEach((li, k) => { li.classList.toggle("active", k === i); li.classList.toggle("done", k < i); });
+  select(s.focus);
+  setStage(s.stage);
+  s.hops.forEach(([eid, rev], k) => packet(eid, rev, k * 420));
+  s.log.forEach(([kind, text], k) => setTimeout(() => log(s.t, kind, text), k * 420));
+}
+let timer = null;
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "▶ Play the flow"; }
+$("play").onclick = () => {
+  if (timer) return stop();
+  if (pos >= STEPS.length - 1) reset();
+  $("play").textContent = "❚❚ Pause";
+  runStep(pos + 1);
+  timer = setInterval(() => { if (pos >= STEPS.length - 1) return stop(); runStep(pos + 1); }, 2300);
+};
+$("next").onclick = () => { stop(); runStep(pos >= STEPS.length - 1 ? 0 : pos + 1); };
+function reset() {
+  stop(); pos = -1; logStarted = false;
+  $("log").innerHTML = '<span class="empty">Press Play or click a step. Every webhook in and out shows up here.</span>';
+  document.querySelectorAll(".step").forEach((li) => li.classList.remove("active", "done"));
+  $("status").textContent = "Lead stage: —";
+  document.querySelectorAll(".stage-row").forEach((t) => { t.textContent = "○ " + t.dataset.stage; t.classList.remove("stage-pill"); });
+}
+$("reset").onclick = () => { reset(); $("svg").classList.remove("dim"); };
+
+select("core");
+$("svg").classList.remove("dim");
+</script>
+</body></html>
