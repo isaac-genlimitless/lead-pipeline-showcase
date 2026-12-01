@@ -4,7 +4,7 @@
 
 ## Open it
 
-- Online: the page is deployed to GitHub Pages from `apps/showcase` (see `docs/workflows/pages.yml`).
+- Online: https://isaac-genlimitless.github.io/lead-pipeline-showcase/ (GitHub Pages serves the repo from `main`).
 - Locally: open `apps/showcase/index.html` in a browser, or run `npx serve apps/showcase`.
 
 ## Live mode

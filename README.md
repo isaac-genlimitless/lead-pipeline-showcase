@@ -16,7 +16,7 @@ with a customized account. It connects seven platforms, and every connection is 
 AI agents read the conversations and fill typed schemas. The pipeline validates every field
 and decides what happens next. The AI never calls a platform itself.
 
-**[Open the interactive showcase →](apps/showcase/)** Click any connection to see what it does,
+**[Open the interactive showcase →](https://isaac-genlimitless.github.io/lead-pipeline-showcase/)** Click any connection to see what it does,
 its webhook payload and the code behind it, or play one lead's journey end to end.
 
 ```mermaid
