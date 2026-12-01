@@ -104,6 +104,7 @@ pre.code { margin: 0; background: var(--code-bg); color: var(--code-fg); border-
   font: 400 12.5px/1.6 var(--f-mono); max-height: 520px; }
 pre.code .c { color: var(--code-com); font-style: italic; } pre.code .s { color: var(--code-str); } pre.code .k { color: var(--code-key); }
 .code-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font: 400 12px var(--f-mono); color: var(--muted); }
+.code-meta a { color: var(--ink); overflow-wrap: anywhere; }
 .code-meta button { padding: 4px 10px; font-size: 12px; }
 .next-card { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 14px; margin-top: 12px; display: grid; gap: 8px; }
 .next-card ol { margin: 0; padding-left: 18px; }
@@ -215,78 +216,121 @@ footer a { color: var(--ink); }
 </div>
 
 <!-- ============ code snippets (plain text, highlighted at runtime) ============ -->
-<script type="text/plain" id="code-aop">// apps/pipeline/src/webhooks/aop.ts
-// POST /webhooks/aop  — a prospect replied on Facebook, Instagram or LinkedIn.
-// The pipeline never talks to those platforms. The outreach platform (AOP) does.
-app.post("/webhooks/aop", verifySignature("AOP_SECRET"), async (c) => {
-  const evt = AopReplyEvent.parse(await c.req.json());
-  if (await seen(evt.event_id)) return c.json({ ok: true }); // webhooks repeat; ignore dupes
+<script type="text/plain" id="code-aop">// src/webhooks/aop.ts
+app.post("/", async (c) => {
+  // Verify against the exact bytes we received, before trusting anything in them.
+  const raw = await c.req.text();
+  if (!verifyHmac(raw, c.req.header("x-aop-signature"), env.AOP_SECRET)) return c.json({ error: "invalid signature" }, 401);
+  // …
+  const evt = parsed.data;
 
-  const lead = await leads.upsertByHandle(evt.platform, evt.handle);
-  await leads.appendMessage(lead.id, "prospect", evt.text);
-  await leads.advance(lead.id, "REPLIED");
-
-  const draft = await ai.draftReply(lead);                  // -> ReplyDraft schema
-  await aop.sendMessage(evt.conversation_id, draft.message);
-  await crm.logConversation(lead, evt.text, draft.message);
-
-  if (draft.contact?.email || draft.contact?.phone) {
-    await crm.upsertContact(lead, draft.contact);
-    await leads.advance(lead.id, "CONTACT_CAPTURED");
-    await aop.sendMessage(evt.conversation_id, bookingMessage(lead)); // Calendly link
+  if (!firstTime("aop", evt.event_id)) return c.json({ ok: true, duplicate: true });
+  // …
+  if (evt.type === "message.received") {
+    await handleReply(evt);
+    return c.json({ ok: true });
   }
-  return c.json({ ok: true });
+  // …
 });
 
-// apps/pipeline/src/connectors/aop.ts — the outbound side
+async function handleReply(evt: z.infer<typeof Body>) {
+  let lead = leads.upsertByHandle(evt.platform, evt.handle, evt.conversation_id);
+  leads.appendMessage(lead.id, "prospect", evt.text);
+  emit({ dir: "in", source: "aop", leadId: lead.id, summary: `AOP reply from ${evt.handle}: ${evt.text.slice(0, 60)}`, data: evt });
+  if (lead.stage === "OUTREACH_SENT") lead = (await advance(lead.id, "REPLIED")).lead;
+
+  // Calendly hands utm_content back on the booking, which is how we match it to this lead.
+  const booking_url = `${env.CALENDLY_URL}?utm_content=${lead.id}`;
+  const draft = await ai.draftReply(leads.thread(lead.id), { first_name: lead.first_name, booking_url });
+  // … (handoff_to_human: log it and send nothing)
+
+  await aop.sendMessage(lead, draft.message);
+  await crm.logConversation(lead, evt.text, draft.message);
+
+  const { email, phone, first_name } = draft.contact ?? {};
+  if (!((email && !lead.email) || (phone && !lead.phone))) return;
+  // … (save the new contact details on the lead)
+  await crm.upsertContact(lead);
+  await advance(lead.id, "CONTACT_CAPTURED");
+  if (!draft.message.includes(booking_url)) await aop.sendMessage(lead, `Here's the link to pick a time: ${booking_url}`);
+}
+
+// src/connectors/aop.ts
 export const aop = {
-  sendMessage: (conversation_id: string, text: string) =>
-    signedPost(env.AOP_WEBHOOK_URL, { action: "send_message", conversation_id, text }),
+  async sendMessage(lead: Lead, text: string) {
+    // …
+    return signedPost("aop", env.AOP_WEBHOOK_URL,
+      { action: "send_message", conversation_id: lead.conversation_id, platform: lead.platform, text },
+      `AOP send_message → ${lead.handle}`, lead.id);
+  },
 };</script>
 
-<script type="text/plain" id="code-ai">// apps/pipeline/src/ai/schemas.ts
-// The AI never calls a platform. It only fills schemas, and the pipeline
-// validates every field before anything is sent anywhere.
+<script type="text/plain" id="code-ai">// src/ai/schemas.ts
 export const ReplyDraft = z.object({
-  message: z.string().max(600),
+  message: z.string().min(1).max(600),
   intent: z.enum(["interested", "question", "not_now", "unsubscribe"]),
-  contact: z.object({
-    email: z.string().email().optional(),
-    phone: z.string().regex(/^\+?[0-9]{10,15}$/).optional(),
-    first_name: z.string().optional(),
-  }).optional(),
+  contact: Contact.optional(),
   handoff_to_human: z.boolean(),
 });
 
-// apps/pipeline/src/ai/agents.ts
-export async function draftReply(lead: Lead) {
-  const res = await claude.messages.create({
-    model: "claude-sonnet-5-5",
-    max_tokens: 800,
-    system: SETTER_PROMPT,                 // tone, offer, when to ask for contact info
-    messages: toMessages(lead.thread),
-    tools: [schemaTool("reply_draft", ReplyDraft)],
-    tool_choice: { type: "tool", name: "reply_draft" },
+export const IntakeProfile = z.object({
+  business_name: z.string().min(1),
+  niche: z.string().min(1),
+  offer: z.string().min(1),
+  ideal_customer: z.string().min(1),
+  monthly_lead_goal: z.number().int().nonnegative(),
+  brand_tone: z.enum(["friendly", "premium", "direct", "playful"]),
+  must_avoid: z.array(z.string()).default([]),
+});
+
+// src/ai/agents.ts
+/** Ask Claude to answer by calling one tool, then validate its input against the schema. */
+async function callTool<T extends z.ZodType>(opts: {
+  system: string; prompt: string; tool: string; description: string; schema: T;
+}): Promise<z.infer<T>> {
+  const { $schema: _omit, ...input_schema } = z.toJSONSchema(opts.schema) as Record<string, unknown>;
+  const res = await live.make().messages.create({
+    model: env.AI_MODEL,
+    max_tokens: 1024,
+    system: opts.system,
+    messages: [{ role: "user", content: opts.prompt }],
+    tools: [{ name: opts.tool, description: opts.description, input_schema: input_schema as Anthropic.Tool.InputSchema }],
+    tool_choice: { type: "tool", name: opts.tool },
   });
-  return ReplyDraft.parse(toolInput(res)); // throws if the model returns junk
+  const block = res.content.find((b) => b.type === "tool_use");
+  if (!block || block.type !== "tool_use") throw new Error("model did not call the tool");
+  return opts.schema.parse(block.input);
 }
 
-// Same pattern for onboarding: transcript in, IntakeProfile out.
-export const fillSchema = <T>(schema: z.ZodType<T>, transcript: Turn[]) =>
-  extract(schema, transcript);</script>
+// draftReply(), the reply setter:
+  if (env.ANTHROPIC_API_KEY) {
+    try {
+      // …
+      draft = await callTool({
+        system: SETTER_PROMPT,
+        prompt: `Prospect first name: ${ctx.first_name ?? "unknown"}\nBooking link: ${ctx.booking_url}\n\nConversation so far:\n${transcript}\n\nWrite the next reply.`,
+        tool: "reply",
+        description: "Send the next reply to the prospect.",
+        schema: ReplyDraft,
+      });
+    } catch (e) {
+      // A failed or malformed AI answer must never reach a prospect unreviewed: use the rules
+      // and flag the thread for a person.
+      draft = { ...showcaseReply(thread, ctx), handoff_to_human: true };
+    }
+  }</script>
 
-<script type="text/plain" id="code-core">// apps/pipeline/src/core/leadMachine.ts
-// One row per lead. Webhooks move it forward. Nothing moves it backward,
-// so a late or repeated webhook can't restart a sequence.
+<script type="text/plain" id="code-core">// src/core/stages.ts
 export const STAGES = [
   "OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED",
   "CALL_DONE", "CUSTOMER", "ONBOARDED",
 ] as const;
-type Stage = typeof STAGES[number];
+export type Stage = (typeof STAGES)[number];
 
-const allowed: Record<Stage, Stage[]> = {
+/** Stages only move forward. A late or repeated webhook can't restart a sequence. */
+export const ALLOWED: Record<Stage, Stage[]> = {
   OUTREACH_SENT:    ["REPLIED"],
-  REPLIED:          ["CONTACT_CAPTURED"],
+  REPLIED:          ["CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER"], // booked or paid via a forwarded link
   CONTACT_CAPTURED: ["CALL_BOOKED", "CUSTOMER"],
   CALL_BOOKED:      ["CALL_DONE", "CUSTOMER"],
   CALL_DONE:        ["CUSTOMER"],
@@ -294,168 +338,251 @@ const allowed: Record<Stage, Stage[]> = {
   ONBOARDED:        [],
 };
 
-export async function advance(id: string, to: Stage, extra = {}) {
-  const lead = await db.lead.find(id);
-  if (lead.stage === to || !allowed[lead.stage].includes(to)) return lead;
-  await db.lead.update(id, { stage: to, ...extra, [`${to.toLowerCase()}_at`]: now() });
-  await crm.setStage(lead, to);               // keep the CRM pipeline in sync
-  await events.emit({ lead: id, stage: to }); // feeds the showcase event log
-}
-
-// apps/pipeline/src/server.ts
-const app = new Hono();
-app.route("/webhooks", webhooks);   // aop, calendly, stripe, onboarding
-cron("*/15 * * * *", sequences.tick); // reminders + follow-up emails</script>
-
-<script type="text/plain" id="code-crm">// apps/pipeline/src/connectors/crm.ts
-// Outbound webhook into GoHighLevel. The CRM is the record people look at;
-// the pipeline is what decides what happens next.
-export const crm = {
-  upsertContact: (lead: Lead, c: Contact) => post("contact.upsert", {
-    external_id: lead.id, email: c.email, phone: c.phone, first_name: c.first_name,
-    source: lead.platform, social_handle: lead.handle,
-  }),
-  logConversation: (lead: Lead, inbound: string, outbound: string) =>
-    post("conversation.log", { external_id: lead.id, inbound, outbound }),
-  setStage: (lead: Lead, stage: Stage) =>
-    post("pipeline.stage", { external_id: lead.id, stage }),
-  sendEmail: (lead: Lead, template: string, vars = {}) =>
-    post("email.send", { external_id: lead.id, template, vars }),
-};
-
-async function post(event: string, data: object) {
-  const body = JSON.stringify({ event, data, sent_at: new Date().toISOString() });
-  return fetch(env.CRM_WEBHOOK_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-signature": hmac(body) },
-    body,
-  });
-}</script>
-
-<script type="text/plain" id="code-email">// apps/pipeline/src/jobs/sequences.ts
-// Emails go out through the CRM webhook. The pipeline picks which one and when.
-export const SEQUENCES = {
-  reminders: [
-    { when: "on_booking", template: "booking-confirmed" },
-    { when: "call-24h",   template: "reminder-24h" },
-    { when: "call-1h",    template: "reminder-1h" },
-  ],
-  sales:   [1, 2, 3, 4].map((day) => ({ day, template: `post-call-day-${day}` })),
-  welcome: [
-    { day: 0, template: "welcome-start-onboarding" }, // holds the chatbot link
-    { day: 2, template: "welcome-check-in" },
-  ],
-};
-
-// Runs every 15 minutes. A lead only gets the sequence that matches its stage,
-// so the moment Stripe marks it CUSTOMER, the sales emails stop.
-export async function tick() {
-  for (const lead of await db.lead.dueForEmail()) {
-    const step = nextStep(lead, SEQUENCES);
-    if (!step || (await db.sends.has(lead.id, step.template))) continue;
-    await crm.sendEmail(lead, step.template, { first_name: lead.first_name });
-    await db.sends.record(lead.id, step.template);
+// src/core/leadMachine.ts
+/**
+ * Move a lead forward. Returns changed=false (and does nothing) when the move isn't allowed,
+ * e.g. a Calendly booking that arrives after the lead already paid.
+ */
+export async function advance(id: string, to: Stage, extra: { call_at?: string } = {}): Promise<AdvanceResult> {
+  const lead = leads.findById(id);
+  if (!lead) throw new Error(`advance: unknown lead ${id}`);
+  if (lead.stage === to || !canAdvance(lead.stage, to)) {
+    emit({ dir: "state", source: "core", leadId: id, summary: `ignored ${lead.stage} → ${to} (not allowed)` });
+    return { lead, changed: false };
   }
+  // … (write the new stage and its history)
+  emit({ dir: "state", source: "core", leadId: id, summary: `stage ${lead.stage} → ${to}`, data: { from: lead.stage, to } });
+  await crm.setStage(updated, to);
+  return { lead: updated, changed: true };
 }</script>
 
-<script type="text/plain" id="code-sms">// apps/pipeline/src/connectors/sms.ts
-// Outbound webhook to the SMS provider. Used for the 1-hour call reminder
-// and the welcome text after purchase.
-export async function sendSms(lead: Lead, template: SmsTemplate) {
-  if (!lead.phone || lead.sms_opt_out) return;   // a STOP reply sets sms_opt_out
-  const text = render(template, lead);
-  await fetch(env.SMS_WEBHOOK_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-signature": hmac(text) },
-    body: JSON.stringify({ to: lead.phone, body: text, external_id: lead.id }),
-  });
-}
+<script type="text/plain" id="code-crm">// src/connectors/crm.ts
+// Outbound webhook into the CRM (GoHighLevel). The CRM is the record people look at;
+// the pipeline decides what happens next. Emails also go out through here.
+const post = (event: string, data: object, summary: string, leadId: string) =>
+  signedPost("crm", env.CRM_WEBHOOK_URL, { event, data, sent_at: nowIso() }, summary, leadId);
 
-export const SMS = {
-  reminder: "Hi {{first_name}}, quick reminder: our call is at {{call_time}}. Reply STOP to opt out.",
-  welcome:  "Welcome aboard, {{first_name}}! Check your email for your setup link.",
+export const crm = {
+  upsertContact: (lead: Lead, fields: Record<string, unknown> = {}) =>
+    post("contact.upsert", {
+      external_id: lead.id, email: lead.email, phone: lead.phone, first_name: lead.first_name,
+      source: lead.platform, social_handle: lead.handle, ...fields,
+    }, `CRM contact.upsert ${lead.email ?? lead.handle}`, lead.id),
+
+  logConversation: (lead: Lead, inbound: string, outbound: string) =>
+    post("conversation.log", { external_id: lead.id, inbound, outbound }, "CRM conversation.log", lead.id),
+
+  setStage: (lead: Lead, stage: Stage) =>
+    post("pipeline.stage", { external_id: lead.id, stage }, `CRM pipeline.stage ${stage}`, lead.id),
+
+  /**
+   * Send an email template through the CRM. Each (lead, template) is sent at most once;
+   * returns false if it was already sent.
+   */
+  async sendEmail(lead: Lead, template: string, vars: Record<string, unknown> = {}) {
+    const r = getDb().prepare("INSERT OR IGNORE INTO sends (lead_id, channel, template, at) VALUES (?, 'email', ?, ?)")
+      .run(lead.id, template, nowIso());
+    if (r.changes === 0) return false;
+    await post("email.send", { external_id: lead.id, to: lead.email, template, vars: { first_name: lead.first_name, ...vars } },
+      `CRM email.send ${template}`, lead.id);
+    return true;
+  },
 };</script>
 
-<script type="text/plain" id="code-calendly">// apps/pipeline/src/webhooks/calendly.ts
-// POST /webhooks/calendly  — invitee.created / invitee.canceled
-app.post("/webhooks/calendly", verifyCalendly, async (c) => {
-  const { event, payload } = await c.req.json();
-  const lead = await leads.findByEmail(payload.email);
-  if (!lead) return c.json({ ok: true, note: "unknown invitee" });
+<script type="text/plain" id="code-email">// src/jobs/sequences.ts
+// A lead's stage is the switch: each stage has its own sequence, so once someone pays
+// (CUSTOMER) the sales sequences simply stop applying to them.
 
-  if (event === "invitee.created") {
-    await leads.advance(lead.id, "CALL_BOOKED", {
-      call_at: payload.scheduled_event.start_time,
-    });
-    await crm.sendEmail(lead, "booking-confirmed");
-    await scheduleReminders(lead);   // 24h email, 1h email + SMS
+/** The whole flow in one place: what goes out, and when. */
+export const SEQUENCES = {
+  // CALL_BOOKED: relative to the call time.
+  reminder24h: { template: "reminder-24h", before: DAY },
+  reminder1h: { template: "reminder-1h", before: HOUR }, // also sent as an SMS
+  callDoneAfter: 45 * MINUTE, // the call is assumed finished this long after it starts
+
+  // CALL_DONE: day 1 goes out right after the call, then one per day.
+  followUps: { templates: ["post-call-day-1", "post-call-day-2", "post-call-day-3", "post-call-day-4"], every: DAY },
+
+  // CUSTOMER / ONBOARDED: relative to the purchase.
+  checkIn: { template: "welcome-check-in", after: 2 * DAY },
+} as const;
+
+/** Runs every minute in production; the demo calls it after moving the clock. Returns what it did. */
+export async function tick(): Promise<string[]> {
+  const actions: string[] = [];
+  for (const { id } of leads.all()) {
+    // Re-read: a webhook may have moved this lead (e.g. to CUSTOMER) since the list was loaded.
+    const lead = leads.findById(id);
+    if (!lead) continue;
+    // …
+    try {
+      if (lead.stage === "CALL_BOOKED") await callBooked(lead, did);
+      else if (lead.stage === "CALL_DONE") await callDone(lead, did);
+      else if (lead.stage === "CUSTOMER" || lead.stage === "ONBOARDED") await customer(lead, did);
+    } catch (err) {
+      // One bad lead must not stop everyone else's reminders.
+      emit({ dir: "job", source: "jobs", leadId: id, summary: `sequence failed for ${id}: ${(err as Error).message}` });
+    }
   }
+  return actions;
+}</script>
+
+<script type="text/plain" id="code-sms">// src/connectors/sms.ts
+// Outbound webhook to the SMS provider (Twilio in the example config).
+export const SMS_TEMPLATES = {
+  "reminder-1h": "Hi {{first_name}}, quick reminder: our call starts in an hour. Reply STOP to opt out.",
+  welcome: "Welcome aboard, {{first_name}}! Check your email for your setup link. Reply STOP to opt out.",
+} as const;
+
+const render = (t: string, lead: Lead) => t.replace(/\{\{first_name\}\}/g, lead.first_name ?? "there");
+
+/** Sends at most once per (lead, template). Skips leads with no phone or who replied STOP. */
+export async function sendSms(lead: Lead, template: SmsTemplate) {
+  if (!lead.phone || lead.sms_opt_out) return false;
+  const r = getDb().prepare("INSERT OR IGNORE INTO sends (lead_id, channel, template, at) VALUES (?, 'sms', ?, ?)")
+    .run(lead.id, template, nowIso());
+  if (r.changes === 0) return false;
+  await signedPost("sms", env.SMS_WEBHOOK_URL,
+    { to: lead.phone, body: render(SMS_TEMPLATES[template], lead), external_id: lead.id, template },
+    `SMS ${template} → ${lead.phone}`, lead.id);
+  return true;
+}</script>
+
+<script type="text/plain" id="code-calendly">// src/webhooks/calendly.ts
+app.post("/", async (c) => {
+  const raw = await c.req.text();
+  if (!verifyTimestamped(raw, c.req.header("calendly-webhook-signature"), env.CALENDLY_SIGNING_KEY)) {
+    return c.json({ error: "invalid signature" }, 401);
+  }
+  // … (parse the body)
+  const { event, payload } = parsed.data;
+
+  // Including the event name keeps a booking and its later cancellation distinct.
+  if (!firstTime("calendly", `${event}:${payload.uri}`)) return c.json({ ok: true, duplicate: true });
+
+  // The lead id we put in the booking link comes back as utm_content; email is the fallback.
+  const utm = payload.tracking?.utm_content;
+  let lead = (utm ? leads.findById(utm) : null) ?? leads.findByEmail(payload.email);
+  if (!lead) {
+    // … (log it and answer ok: "no matching lead")
+  }
+  // …
+
   if (event === "invitee.canceled") {
-    await crm.sendEmail(lead, "rebook-link");
+    await crm.sendEmail(lead, "rebook-link", { booking_url: `${env.CALENDLY_URL}?utm_content=${lead.id}` });
+    return c.json({ ok: true });
   }
+
+  const call_at = payload.scheduled_event.start_time;
+  // … (fill in first_name and email if the lead has none)
+  const result = await advance(lead.id, "CALL_BOOKED", { call_at });
+  // A booking that arrives after the lead already paid changes nothing, so it gets no confirmation.
+  if (result.changed) await crm.sendEmail(result.lead, "booking-confirmed", { call_at });
   return c.json({ ok: true });
-});
+});</script>
 
-// apps/pipeline/src/jobs/callDone.ts
-// 45 minutes after call_at, mark the call done. That starts the 4-day sales emails.
-export const markCallsDone = () =>
-  db.lead.where({ stage: "CALL_BOOKED", call_at_before: minutesAgo(45) })
-    .each((l) => leads.advance(l.id, "CALL_DONE"));</script>
+<script type="text/plain" id="code-stripe">// src/webhooks/stripe.ts
+// A completed checkout turns the lead into a customer. Once the stage is CUSTOMER the
+// timed sales emails stop (the sequence job keys on stage).
+app.post("/", async (c) => {
+  const raw = await c.req.text();
+  if (!verifyTimestamped(raw, c.req.header("stripe-signature"), env.STRIPE_WEBHOOK_SECRET)) {
+    return c.json({ error: "invalid signature" }, 401);
+  }
+  // … (parse the body)
+  const evt = parsed.data;
 
-<script type="text/plain" id="code-stripe">// apps/pipeline/src/webhooks/stripe.ts
-// POST /webhooks/stripe  — checkout.session.completed (test-mode fixture in the showcase)
-app.post("/webhooks/stripe", async (c) => {
-  const evt = stripe.webhooks.constructEvent(
-    await c.req.text(), c.req.header("stripe-signature")!, env.STRIPE_WHSEC,
-  );
-  if (evt.type !== "checkout.session.completed") return c.json({ ok: true });
+  if (evt.type !== "checkout.session.completed") return c.json({ ok: true, ignored: true });
+  if (!firstTime("stripe", evt.id)) return c.json({ ok: true, duplicate: true });
 
   const session = evt.data.object;
-  const lead = (await leads.findById(session.client_reference_id))
-            ?? (await leads.findByEmail(session.customer_details.email));
+  const details = session.customer_details;
+  let lead = (session.client_reference_id ? leads.findById(session.client_reference_id) : null)
+    ?? (details?.email ? leads.findByEmail(details.email) : null);
+  if (!lead) {
+    // … (log it and answer ok: "no matching lead")
+  }
+  // …
 
-  await leads.advance(lead.id, "CUSTOMER");      // sales sequence stops here
-  await crm.sendEmail(lead, "welcome-start-onboarding", {
-    onboarding_url: onboardingLink(lead),        // signed, single-use token
-  });
-  await sendSms(lead, "welcome");
+  // Checkout often captures contact details the DMs never did.
+  lead = leads.update(lead.id, {
+    email: lead.email ?? details?.email ?? undefined,
+    phone: lead.phone ?? details?.phone ?? undefined,
+    first_name: lead.first_name ?? details?.name?.trim().split(/\s+/)[0],
+  })!;
+
+  const result = await advance(lead.id, "CUSTOMER");
+  if (result.changed) {
+    await crm.sendEmail(result.lead, "welcome-start-onboarding", { onboarding_url: onboardingLink(lead.id) });
+    await sendSms(result.lead, "welcome");
+  }
   return c.json({ ok: true });
 });</script>
 
-<script type="text/plain" id="code-bot">// apps/pipeline/src/webhooks/onboarding.ts
-// The welcome email links to /onboard/:token, a short chat that interviews the
-// new customer about their business. When the profile is complete it posts here.
-app.post("/webhooks/onboarding", verifyToken, async (c) => {
-  const { lead_id, transcript } = await c.req.json();
+<script type="text/plain" id="code-bot">// src/onboarding/complete.ts
+// The finish line of onboarding, shared by the built-in chat page and the signed webhook
+// from an external chatbot provider. Transcript in, account build queued out.
+async function run(leadId: string, transcript: z.infer<typeof TranscriptSchema>): Promise<Completed> {
+  const lead = requireCustomer(leadId);
+  // … (already ONBOARDED: return the existing job)
 
-  const profile = await ai.fillSchema(IntakeProfile, transcript);
-  await crm.upsertContact(await leads.findById(lead_id), {
-    business_name: profile.business_name, niche: profile.niche,
+  emit({ dir: "in", source: "onboarding", leadId, summary: `onboarding chat finished (${transcript.length} turns)` });
+
+  // Validate the AI's output before it touches the CRM or the builder.
+  const profile = IntakeProfile.parse(await ai.extractIntake(transcript));
+  const updated = leads.update(leadId, { business: profile })!;
+  await crm.upsertContact(updated, {
+    business_name: profile.business_name,
+    niche: profile.niche,
+    ideal_customer: profile.ideal_customer,
+    brand_tone: profile.brand_tone,
   });
+  const job = await provision(leadId, profile);
+  await advance(leadId, "ONBOARDED");
+  return done(job.id);
+}
 
-  const job = await builder.provision(lead_id, profile);  // internals redacted
-  await leads.advance(lead_id, "ONBOARDED");
-  return c.json({ ok: true, next: `/welcome/${job.id}` });
+// src/webhooks/onboarding.ts
+const Body = z.object({
+  event_id: z.string().min(1),
+  lead_id: z.string().min(1),
+  completed_at: z.string().min(1),
+  transcript: TranscriptSchema,
 });
 
-export const IntakeProfile = z.object({
-  business_name: z.string(),
-  niche: z.string(),
-  offer: z.string(),
-  ideal_customer: z.string(),
-  monthly_lead_goal: z.number().int(),
-  brand_tone: z.enum(["friendly", "premium", "direct", "playful"]),
-  must_avoid: z.array(z.string()).default([]),
+app.post("/", async (c) => {
+  // … (verify x-onboarding-signature, parse the body)
+  try {
+    // Reject before recording the event id: a provider that retries after the payment
+    // webhook lands must not be treated as a duplicate of the attempt that failed.
+    requireCustomer(lead_id);
+    if (!firstTime("onboarding", event_id)) return c.json({ ok: true, duplicate: true });
+    const { nextUrl } = await completeOnboarding(lead_id, transcript);
+    return c.json({ ok: true, next: nextUrl });
+  } catch (e) {
+    if (e instanceof OnboardingError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
 });</script>
 
-<script type="text/plain" id="code-builder">// apps/pipeline/src/provision/index.ts
-// The real account builder is GenLimitless. Its internals are not public.
-export async function provision(leadId: string, profile: IntakeProfile) {
-  ████████████ ██████████████████ ████████
-  ███████ ██████████ ███████(profile)
-  ██████████████ ████████ ██████████ ███████
-  ████████ ███████████████
-  return { id: ████████, status: "queued" };
+<script type="text/plain" id="code-builder">// src/provision/index.ts
+// Hand-off to the account builder.
+//
+// The real account builder is a private product and is NOT part of this repo. This module
+// is the redacted stand-in: it records that a build was requested (a "queued" job) and
+// logs the hand-off, nothing more. Everything the pipeline needs from the builder is the
+// job id, which the "what happens next" page shows to the customer.
+export async function provision(leadId: string, profile: IntakeProfile): Promise<{ id: string; status: string }> {
+  // A full uuid: the welcome page is addressed by job id, so it must not be guessable.
+  const job = { id: randomUUID(), status: "queued" };
+  getDb().prepare("INSERT INTO provision_jobs (id, lead_id, status, created_at) VALUES (?, ?, ?, ?)")
+    .run(job.id, leadId, job.status, nowIso());
+  emit({
+    dir: "out", source: "provision", leadId,
+    summary: `account build queued for ${profile.business_name} (builder internals redacted in this showcase)`,
+    data: { job_id: job.id, status: job.status },
+  });
+  return job;
 }
 
 // What the customer sees instead: /welcome/:jobId
@@ -464,57 +591,57 @@ export async function provision(leadId: string, profile: IntakeProfile) {
 <script>
 const NODES = {
   aop:      { x: 30,  y: 70,  w: 170, h: 66, kind: "in",  tag: "IN + OUT · WEBHOOK", title: "Outreach Platform", sub: "Facebook · Instagram · LinkedIn", code: "code-aop",
-    file: "src/webhooks/aop.ts", endpoint: "POST /webhooks/aop  ·  → AOP send API",
+    file: "src/webhooks/aop.ts · src/connectors/aop.ts", endpoint: "POST /webhooks/aop  ·  → AOP_WEBHOOK_URL",
     does: `<p>The outreach platform (AOP) runs the social accounts. It sends the cold openers on Facebook, Instagram and LinkedIn. When someone replies, it calls this pipeline with a webhook.</p>
       <p>The pipeline has no direct connection to any social network. Everything social goes through the AOP.</p>
       <ul><li><b>In:</b> <code>message.received</code> when a prospect replies</li><li><b>Out:</b> <code>send_message</code> with the AI-written reply, and later the booking link</li></ul>`,
-    payload: { event_id: "aop_evt_8f21", type: "message.received", platform: "instagram", handle: "@coastal.fit.studio", conversation_id: "conv_5520", text: "Yeah we've been looking for help with leads. How does it work?", received_at: "2026-12-01T15:04:11Z" } },
+    payload: {"event_id": "aop_evt_1002", "type": "message.received", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "text": "Honestly no, new sign-ups have been slow since the summer. What do you do exactly?", "received_at": "2026-12-01T15:20:45Z"} },
   calendly: { x: 30,  y: 190, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Calendly", sub: "booking link + booked events", code: "code-calendly",
     file: "src/webhooks/calendly.ts", endpoint: "POST /webhooks/calendly",
-    does: `<p>The AI sends the prospect a Calendly link. When they book, Calendly fires <code>invitee.created</code>. The pipeline moves the lead to <b>CALL_BOOKED</b>, sends a confirmation email, and schedules reminders.</p>
+    does: `<p>The AI sends the prospect a Calendly link. When they book, Calendly fires <code>invitee.created</code>. The pipeline moves the lead to <b>CALL_BOOKED</b>, sends a confirmation email, and the timed job sends the reminders.</p>
       <p>45 minutes after the call time, a job marks the call done. That starts the 4-day follow-up emails.</p>`,
-    payload: { event: "invitee.created", payload: { email: "dana@coastalfit.co", name: "Dana Ruiz", scheduled_event: { start_time: "2026-12-03T17:00:00Z", name: "Growth Strategy Call" }, tracking: { utm_content: "lead_7c1e" } } } },
+    payload: {"event": "invitee.created", "created_at": "2026-12-01T16:05:33.000000Z", "payload": {"uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", "email": "dana@coastalfit.co", "name": "Dana Ruiz", "scheduled_event": {"name": "Growth Call", "start_time": "2026-12-03T17:00:00Z"}, "tracking": {"utm_source": "instagram", "utm_content": "lead_7c1e5a90"}}} },
   stripe:   { x: 30,  y: 330, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Stripe", sub: "checkout.session.completed", code: "code-stripe",
     file: "src/webhooks/stripe.ts", endpoint: "POST /webhooks/stripe",
     does: `<p>When the lead pays, Stripe calls the pipeline. This is the switch in the whole flow:</p>
       <ul><li>The lead moves to <b>CUSTOMER</b>, so the sales emails stop on the next tick.</li><li>The welcome email goes out with a private link to the onboarding chat.</li><li>A welcome SMS goes out.</li></ul>
       <p>In the showcase this replays a recorded test-mode event. Nothing is charged.</p>`,
-    payload: { id: "evt_test_1Q8x", type: "checkout.session.completed", data: { object: { id: "cs_test_a1b2", client_reference_id: "lead_7c1e", amount_total: 199700, currency: "usd", customer_details: { email: "dana@coastalfit.co", name: "Dana Ruiz" } } } } },
+    payload: {"id": "evt_1QdXyZ2eZvKYlo2C0aBcDeFg", "object": "event", "type": "checkout.session.completed", "created": 1796410800, "livemode": false, "data": {"object": {"id": "cs_test_a1B2c3D4e5F6g7H8", "object": "checkout.session", "mode": "payment", "payment_status": "paid", "amount_total": 199700, "currency": "usd", "client_reference_id": "lead_7c1e5a90", "customer_details": {"email": "dana@coastalfit.co", "name": "Dana Ruiz", "phone": "+15125550142"}}}} },
   bot:      { x: 30,  y: 460, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Onboarding Chat", sub: "collects business info", code: "code-bot",
-    file: "src/webhooks/onboarding.ts", endpoint: "POST /webhooks/onboarding",
+    file: "src/onboarding/complete.ts · src/webhooks/onboarding.ts", endpoint: "POST /webhooks/onboarding",
     does: `<p>The welcome email links to a short chat that interviews the new customer about their business: what they sell, who they sell to, their goals, their tone.</p>
       <p>When the chat is done, the transcript comes back into the pipeline. The AI turns it into an <code>IntakeProfile</code>, the CRM is updated, and the account builder takes over.</p>`,
-    payload: { lead_id: "lead_7c1e", completed_at: "2026-12-05T10:22:40Z", transcript: [{ role: "bot", text: "What's the name of your business?" }, { role: "customer", text: "Coastal Fit Studio" }, { role: "bot", text: "Who's your ideal client?" }, { role: "customer", text: "Busy parents 30-45 who want small-group training" }, { role: "…", text: "6 more turns" }] } },
+    payload: {"event_id": "evt_onb_001", "lead_id": "lead_7c1e5a90", "completed_at": "2026-12-01T16:20:00Z", "transcript": [{"role": "bot", "text": "What is your business name?"}, {"role": "customer", "text": "Coastal Fit Studio"}, {"role": "bot", "text": "What niche or industry are you in?"}, {"role": "customer", "text": "Small-group fitness training"}]} },
   ai:       { x: 400, y: 40,  w: 200, h: 70, kind: "ai",  tag: "AI · SCHEMA FILLER", title: "AI Agents", sub: "reply setter · extractor · intake", code: "code-ai",
-    file: "src/ai/schemas.ts · src/ai/agents.ts", endpoint: "internal (Claude API)",
+    file: "src/ai/schemas.ts · src/ai/agents.ts", endpoint: "internal · Claude API, forced tool use",
     does: `<p>The AI reads conversations and fills in schemas. It never calls a platform itself. The pipeline checks every field before anything is sent.</p>
       <ul><li><b>Reply setter:</b> reads the DM thread and writes the next message. Returns a <code>ReplyDraft</code>.</li>
       <li><b>Contact extractor:</b> spots an email or phone number in the reply and puts it in <code>contact</code>, which is what triggers the CRM upsert.</li>
       <li><b>Intake agent:</b> turns the onboarding chat into an <code>IntakeProfile</code> for the account builder.</li></ul>`,
-    payload: { tool: "reply_draft", input: { message: "Love that. We set up the whole lead flow for studios like yours. Easiest is a quick 20-min call. What's the best email to send the link to?", intent: "interested", contact: null, handoff_to_human: false } } },
+    payload: {"tool": "reply", "input": {"message": "Sorry to hear that. We set up the whole lead flow for studios like yours. Easiest is a quick call. What's the best email to send the link to?", "intent": "interested", "handoff_to_human": false}} },
   core:     { x: 400, y: 190, w: 200, h: 210, kind: "core", tag: "PIPELINE CORE", title: "Pipeline Core", sub: "webhook router · lead state · jobs", code: "code-core",
-    file: "src/core/leadMachine.ts · src/server.ts", endpoint: "Hono server on the GenLimitless box",
+    file: "src/core/stages.ts · src/core/leadMachine.ts", endpoint: "Hono app · src/server.ts",
     does: `<p>The hub. Every webhook comes in here and every outbound call leaves from here. It keeps one row per lead with a single <b>stage</b>:</p>
       <p><code>OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CALL_DONE → CUSTOMER → ONBOARDED</code></p>
       <p>Stages only move forward. A repeated or late webhook can't restart a sequence or send a sales email to someone who already paid.</p>
-      <p>A 15-minute job sends whatever emails are due for each lead's stage.</p>`,
-    payload: { id: "lead_7c1e", stage: "CALL_BOOKED", platform: "instagram", handle: "@coastal.fit.studio", first_name: "Dana", email: "dana@coastalfit.co", phone: "+15125550142", call_at: "2026-12-03T17:00:00Z", replied_at: "2026-12-01T15:04:11Z", contact_captured_at: "2026-12-01T15:31:02Z" } },
+      <p>A job that runs every minute sends whatever emails and texts are due for each lead's stage.</p>`,
+    payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "sms_opt_out": false, "business": null} },
   crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "GoHighLevel", code: "code-crm",
     file: "src/connectors/crm.ts", endpoint: "→ CRM_WEBHOOK_URL",
     does: `<p>GoHighLevel is the record people look at. The pipeline sends it four kinds of events:</p>
       <ul><li><code>contact.upsert</code>: email, phone, social handle</li><li><code>conversation.log</code>: every DM in and out</li><li><code>pipeline.stage</code>: keeps the CRM pipeline matched to the lead's stage</li><li><code>email.send</code>: which email template to send</li></ul>`,
-    payload: { event: "contact.upsert", data: { external_id: "lead_7c1e", email: "dana@coastalfit.co", phone: "+15125550142", first_name: "Dana", source: "instagram", social_handle: "@coastal.fit.studio" }, sent_at: "2026-12-01T15:31:02Z" } },
+    payload: {"event": "contact.upsert", "data": {"external_id": "lead_7c1e5a90", "email": "dana@coastalfit.co", "phone": "+15125550142", "first_name": "Dana", "source": "instagram", "social_handle": "@coastal.fit.studio"}, "sent_at": "2026-12-01T15:41:10Z"} },
   email:    { x: 800, y: 190, w: 170, h: 66, kind: "out", tag: "OUTBOUND · VIA CRM", title: "Email", sub: "reminders · follow-up · welcome", code: "code-email",
     file: "src/jobs/sequences.ts", endpoint: "→ CRM email.send",
     does: `<p>Emails go out through the CRM webhook. The pipeline decides which email and when, based on the lead's stage:</p>
       <ul><li><b>Booked:</b> confirmation, 24-hour and 1-hour reminders</li><li><b>Call done:</b> one follow-up a day for 4 days</li><li><b>Customer:</b> welcome email with the onboarding chat link, then a check-in</li></ul>
       <p>Because the stage changes the moment Stripe reports a purchase, nobody gets a sales email after they've paid.</p>`,
-    payload: { event: "email.send", data: { external_id: "lead_7c1e", template: "post-call-day-2", vars: { first_name: "Dana" } } } },
+    payload: {"event": "email.send", "data": {"external_id": "lead_7c1e5a90", "to": "dana@coastalfit.co", "template": "post-call-day-2", "vars": {"first_name": "Dana"}}, "sent_at": "2026-12-04T17:46:00Z"} },
   sms:      { x: 800, y: 330, w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "SMS", sub: "reminders + welcome text", code: "code-sms",
     file: "src/connectors/sms.ts", endpoint: "→ SMS_WEBHOOK_URL",
     does: `<p>A webhook to the SMS provider. Two texts in the flow: the 1-hour call reminder, and the welcome text after purchase.</p>
       <p>Anyone who replies STOP is opted out, and the pipeline checks that before every send.</p>`,
-    payload: { to: "+15125550142", body: "Welcome aboard, Dana! Check your email for your setup link.", external_id: "lead_7c1e" } },
+    payload: {"to": "+15125550142", "body": "Welcome aboard, Dana! Check your email for your setup link. Reply STOP to opt out.", "external_id": "lead_7c1e5a90", "template": "welcome"} },
   builder:  { x: 800, y: 460, w: 170, h: 66, kind: "red", tag: "REDACTED", title: "Account Builder", sub: "GenLimitless provisioning", code: "code-builder",
     file: "src/provision/index.ts", endpoint: "internal · redacted",
     does: `<p>Takes the <code>IntakeProfile</code>, creates the customer's GenLimitless account, and customizes it from what they said in the onboarding chat. How it does that isn't public, so the showcase stops at the hand-off.</p>
@@ -522,7 +649,7 @@ const NODES = {
         <b>You're all set, Dana. Here's what happens next.</b>
         <ol><li>Your account is being created.</li><li>We're setting it up for <b>Coastal Fit Studio</b>: your offer, your ideal client, your tone.</li><li>You'll get a login link by email within the hour.</li></ol>
         <div><span class="bar" style="width:62%"></span> <span class="bar" style="width:24%"></span></div></div>`,
-    payload: { job_id: "████████", lead_id: "lead_7c1e", profile: { business_name: "Coastal Fit Studio", niche: "small-group fitness", offer: "8-week starter program", ideal_customer: "busy parents 30-45", monthly_lead_goal: 40, brand_tone: "friendly" }, steps: "████████████" } },
+    payload: {"lead_id": "lead_7c1e5a90", "profile": {"business_name": "Coastal Fit Studio", "niche": "Small-group fitness training", "offer": "An 8-week starter program, three small-group sessions a week with a coach", "ideal_customer": "Busy parents aged 30 to 45 who want to get back in shape but have little time", "monthly_lead_goal": 40, "brand_tone": "friendly", "must_avoid": ["no pain no gain", "before/after photos"]}, "job": {"id": "b3f5c1e2-8a47-4d19-9c60-2e7f0a1d54b8", "status": "queued"}} },
 };
 
 const C = NODES.core;
@@ -540,30 +667,30 @@ const EDGES = {
 
 // [edge, reverse?] pairs fire in order; log lines: [kind, text]
 const STEPS = [
-  { t: "Day 0 · 09:00", title: "Opener goes out", d: "The AOP sends a cold DM on Instagram.", stage: "OUTREACH_SENT", focus: "aop",
-    hops: [["aop-core", true]], log: [["outb", "→ AOP send_message  opener to @coastal.fit.studio"]] },
-  { t: "Day 0 · 15:04", title: "Prospect replies", d: "AOP posts the reply to /webhooks/aop.", stage: "REPLIED", focus: "aop",
-    hops: [["aop-core", false]], log: [["inb", "← AOP message.received  \"How does it work?\""]] },
-  { t: "Day 0 · 15:04", title: "AI writes the reply", d: "The reply setter returns a ReplyDraft.", stage: "REPLIED", focus: "ai",
-    hops: [["ai-core", true], ["ai-core", false]], log: [["aib", "AI ReplyDraft  intent=interested, asks for email"]] },
-  { t: "Day 0 · 15:05", title: "Reply sent and logged", d: "Back to the AOP, and a copy to the CRM.", stage: "REPLIED", focus: "crm",
-    hops: [["aop-core", true], ["core-crm", false]], log: [["outb", "→ AOP send_message  AI reply"], ["outb", "→ CRM conversation.log"]] },
-  { t: "Day 0 · 15:31", title: "Contact captured", d: "They share an email and phone. AI pulls them out; CRM contact created.", stage: "CONTACT_CAPTURED", focus: "ai",
-    hops: [["aop-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← AOP message.received  \"dana@coastalfit.co, 512-555-0142\""], ["aib", "AI ReplyDraft.contact  email + phone extracted"], ["outb", "→ CRM contact.upsert"]] },
-  { t: "Day 0 · 15:31", title: "Booking link sent", d: "The AI sends the Calendly link through the AOP.", stage: "CONTACT_CAPTURED", focus: "calendly",
-    hops: [["aop-core", true]], log: [["outb", "→ AOP send_message  Calendly link"]] },
-  { t: "Day 0 · 18:12", title: "Call booked", d: "Calendly webhook. Confirmation email; reminders scheduled.", stage: "CALL_BOOKED", focus: "calendly",
-    hops: [["cal-core", false], ["core-crm", false], ["crm-email", false]], log: [["inb", "← Calendly invitee.created  Dec 3, 11:00"], ["outb", "→ CRM email.send  booking-confirmed"], ["outb", "   scheduled: reminder-24h, reminder-1h, SMS reminder"]] },
-  { t: "Day 2 · 10:00", title: "Reminders", d: "24h and 1h emails, plus a 1h SMS.", stage: "CALL_BOOKED", focus: "sms",
-    hops: [["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["outb", "→ CRM email.send  reminder-24h"], ["outb", "→ CRM email.send  reminder-1h"], ["outb", "→ SMS  \"our call is at 11:00\""]] },
-  { t: "Day 2 · 11:45", title: "Follow-up emails", d: "Call done. One follow-up email a day, up to 4 days.", stage: "CALL_DONE", focus: "email",
-    hops: [["core-crm", false], ["crm-email", false]], log: [["outb", "→ CRM email.send  post-call-day-1"], ["outb", "→ CRM email.send  post-call-day-2"]] },
+  { t: "Day 0 · 14:02", title: "Opener goes out", d: "The AOP sends a cold DM on Instagram and confirms it to the pipeline.", stage: "OUTREACH_SENT", focus: "aop",
+    hops: [["aop-core", false]], log: [["inb", "← AOP opener sent to @coastal.fit.studio"]] },
+  { t: "Day 0 · 15:20", title: "Prospect replies", d: "AOP posts the reply to /webhooks/aop.", stage: "REPLIED", focus: "aop",
+    hops: [["aop-core", false], ["core-crm", false]], log: [["inb", "← AOP reply from @coastal.fit.studio: Honestly no, new sign-ups have been slow since the summer. W"], ["stb", "● stage OUTREACH_SENT → REPLIED"], ["outb", "→ CRM pipeline.stage REPLIED"]] },
+  { t: "Day 0 · 15:20", title: "AI writes the reply", d: "The reply setter returns a ReplyDraft.", stage: "REPLIED", focus: "ai",
+    hops: [["ai-core", true], ["ai-core", false]], log: [["aib", "AI ReplyDraft intent=interested contact=none"]] },
+  { t: "Day 0 · 15:20", title: "Reply sent and logged", d: "Back to the AOP, and a copy to the CRM.", stage: "REPLIED", focus: "crm",
+    hops: [["aop-core", true], ["core-crm", false]], log: [["outb", "→ AOP send_message → @coastal.fit.studio"], ["outb", "→ CRM conversation.log"]] },
+  { t: "Day 0 · 15:41", title: "Contact captured", d: "They share an email and phone. AI pulls them out; CRM contact created.", stage: "CONTACT_CAPTURED", focus: "ai",
+    hops: [["aop-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← AOP reply from @coastal.fit.studio: Sure, dana@coastalfit.co or 512-555-0142"], ["aib", "AI ReplyDraft intent=interested contact=email+phone"], ["outb", "→ CRM contact.upsert dana@coastalfit.co"], ["stb", "● stage REPLIED → CONTACT_CAPTURED"], ["outb", "→ CRM pipeline.stage CONTACT_CAPTURED"]] },
+  { t: "Day 0 · 15:41", title: "Booking link sent", d: "The AI sends the Calendly link through the AOP.", stage: "CONTACT_CAPTURED", focus: "calendly",
+    hops: [["aop-core", true]], log: [["outb", "→ AOP send_message → @coastal.fit.studio"]] },
+  { t: "Day 0 · 16:05", title: "Call booked", d: "Calendly webhook. Confirmation email; the timed job sends the reminders.", stage: "CALL_BOOKED", focus: "calendly",
+    hops: [["cal-core", false], ["core-crm", false], ["crm-email", false]], log: [["inb", "← Calendly invitee.created dana@coastalfit.co"], ["stb", "● stage CONTACT_CAPTURED → CALL_BOOKED"], ["outb", "→ CRM pipeline.stage CALL_BOOKED"], ["outb", "→ CRM email.send booking-confirmed"]] },
+  { t: "Day 2 · 17:00", title: "Reminders", d: "24h and 1h emails, plus a 1h SMS.", stage: "CALL_BOOKED", focus: "sms",
+    hops: [["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["outb", "→ CRM email.send reminder-24h"], ["outb", "→ CRM email.send reminder-1h"], ["outb", "→ SMS reminder-1h → +15125550142"]] },
+  { t: "Day 2 · 17:45", title: "Follow-up emails", d: "Call done. One follow-up email a day, up to 4 days.", stage: "CALL_DONE", focus: "email",
+    hops: [["core-crm", false], ["crm-email", false]], log: [["stb", "● stage CALL_BOOKED → CALL_DONE"], ["outb", "→ CRM pipeline.stage CALL_DONE"], ["outb", "→ CRM email.send post-call-day-1"], ["outb", "→ CRM email.send post-call-day-2"]] },
   { t: "Day 4 · 14:20", title: "They buy", d: "Stripe webhook. Sales emails stop; welcome email + SMS.", stage: "CUSTOMER", focus: "stripe",
-    hops: [["stripe-core", false], ["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["inb", "← Stripe checkout.session.completed  $1,997 (test)"], ["outb", "   sales sequence stopped (day 3 and 4 skipped)"], ["outb", "→ CRM email.send  welcome-start-onboarding"], ["outb", "→ SMS  welcome"]] },
+    hops: [["stripe-core", false], ["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["inb", "← Stripe checkout completed dana@coastalfit.co"], ["stb", "● stage CALL_DONE → CUSTOMER"], ["outb", "→ CRM pipeline.stage CUSTOMER"], ["outb", "→ CRM email.send welcome-start-onboarding"], ["outb", "→ SMS welcome → +15125550142"]] },
   { t: "Day 5 · 10:22", title: "Onboarding chat", d: "Customer finishes the chat. AI builds the IntakeProfile.", stage: "CUSTOMER", focus: "bot",
-    hops: [["bot-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← onboarding transcript  10 turns"], ["aib", "AI IntakeProfile  Coastal Fit Studio, friendly tone"], ["outb", "→ CRM contact.upsert  business fields"]] },
+    hops: [["bot-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← onboarding chat finished (14 turns)"], ["aib", "AI IntakeProfile Coastal Fit Studio"], ["outb", "→ CRM contact.upsert dana@coastalfit.co"]] },
   { t: "Day 5 · 10:23", title: "Account built", d: "Hand-off to the account builder (redacted). Customer sees what's next.", stage: "ONBOARDED", focus: "builder",
-    hops: [["core-builder", false]], log: [["outb", "→ provision  ████████  /welcome/job_3f9 shown"]] },
+    hops: [["core-builder", false], ["core-crm", false]], log: [["outb", "→ account build queued for Coastal Fit Studio (builder internals redacted in this showcase)"], ["stb", "● stage CUSTOMER → ONBOARDED"], ["outb", "→ CRM pipeline.stage ONBOARDED"]] },
 ];
 
 const svgNS = "http://www.w3.org/2000/svg";
@@ -605,6 +732,8 @@ for (const [id, n] of Object.entries(NODES)) {
 }
 
 // ---------- inspector ----------
+// Code-tab file names link to the real source on GitHub.
+const REPO_BLOB = "https://github.com/isaac-genlimitless/lead-pipeline-showcase/blob/main/apps/pipeline";
 let current = "core", tab = "overview";
 function hl(src) {
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -634,7 +763,8 @@ function renderPanel() {
     body.innerHTML = `<div class="code-meta"><span>Example ${n.kind === "out" ? "outbound" : n.kind === "in" ? "inbound" : "data"} payload</span></div><pre class="code">${hl(JSON.stringify(n.payload, null, 2))}</pre>`;
   } else {
     const src = $(n.code).textContent.replace(/^\n/, "");
-    body.innerHTML = `<div class="code-meta"><span>${n.file.split(" · ")[0]}</span><button id="copy">Copy</button></div><pre class="code" id="code-pre">${hl(src)}</pre>`;
+    const path = n.file.split(" · ")[0];
+    body.innerHTML = `<div class="code-meta"><a href="${REPO_BLOB}/${path}" target="_blank" rel="noopener">${path}</a><button id="copy">Copy</button></div><pre class="code" id="code-pre">${hl(src)}</pre>`;
     $("copy").onclick = async () => {
       try { await navigator.clipboard.writeText(src); $("copy").textContent = "Copied"; }
       catch { const r = document.createRange(); r.selectNodeContents($("code-pre")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("copy").textContent = "Selected"; }
