@@ -499,7 +499,7 @@ async function created(lead: Lead, payload: Event["payload"]) {
   if (rebooking) forgetSends(lead.id, PER_BOOKING);
   forgetSends(lead.id, ["rebook-link"]); // a later cancellation should offer the link again
   const updated = leads.update(lead.id, {
-    call_at, call_uri: payload.uri,
+    call_at, call_uri: payload.uri, call_booked_at: nowIso(),
     first_name: lead.first_name ?? firstNameOf(payload.name),
     email: lead.email ?? payload.email,
   })!;
@@ -515,7 +515,7 @@ async function canceled(lead: Lead, payload: Event["payload"]) {
     return;
   }
   // With no call time the sequence job sends no reminders and never marks the call done.
-  leads.update(lead.id, { call_at: null, call_uri: null });
+  leads.update(lead.id, { call_at: null, call_uri: null, call_booked_at: null });
   forgetSends(lead.id, PER_BOOKING);
   // A reschedule's new booking is on its way; only a real cancellation gets the rebook link.
   if (!payload.rescheduled) {
@@ -524,12 +524,20 @@ async function canceled(lead: Lead, payload: Event["payload"]) {
 }</script>
 
 <script type="text/plain" id="code-stripe">// src/webhooks/stripe.ts
-// A completed checkout turns the lead into a customer. Once the stage is CUSTOMER the
+// A paid checkout turns the lead into a customer. Once the stage is CUSTOMER the
 // timed sales emails stop (the sequence job keys on stage).
+// With delayed methods such as ACH, checkout completes unpaid and the money arrives later as
+// checkout.session.async_payment_succeeded, so "completed" alone is not a payment.
+const PAID_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
+
 app.post("/", async (c) => {
   const evt = await readSigned(c, verify, Body); // "t=…,v1=…" over "<t>.<raw body>", 5 min tolerance
   if (evt instanceof Response) return evt;
-  if (evt.type !== "checkout.session.completed") return c.json({ ok: true, ignored: true });
+  if (!PAID_EVENTS.includes(evt.type)) return c.json({ ok: true, ignored: true });
+  if (evt.data.object.payment_status === "unpaid") {
+    emit({ dir: "in", source: "stripe", summary: "Stripe checkout completed, payment still pending; waiting for it to clear", data: evt });
+    return c.json({ ok: true, pending: true });
+  }
   return once(c, "stripe", evt.id, () => handle(c, evt));
 });
 
@@ -668,7 +676,7 @@ const NODES = {
       <p><code>OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CALL_DONE → CUSTOMER → ONBOARDED</code></p>
       <p>Stages only move forward. A repeated or late webhook can't restart a sequence or send a sales email to someone who already paid.</p>
       <p>A job that runs every minute sends whatever emails and texts are due for each lead's stage.</p>`,
-    payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "call_uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", "sms_opt_out": false, "business": null} },
+    payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "call_uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", "call_booked_at": "2026-12-01T16:05:33Z", "sms_opt_out": false, "business": null} },
   crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "contacts · stages · email", code: "code-crm",
     file: "src/connectors/crm.ts", endpoint: "→ CRM_WEBHOOK_URL",
     does: `<p>The CRM is the record people look at. The pipeline sends it four kinds of events:</p>

@@ -1,5 +1,7 @@
-// Inbound webhook from Stripe: a completed checkout turns the lead into a customer.
+// Inbound webhook from Stripe: a paid checkout turns the lead into a customer.
 // Once the stage is CUSTOMER the timed sales emails stop (the sequence job keys on stage).
+// With delayed methods such as ACH, checkout completes unpaid and the money arrives later as
+// checkout.session.async_payment_succeeded, so "completed" alone is not a payment.
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { env } from "../config";
@@ -19,6 +21,7 @@ const Body = z.object({
   data: z.object({
     object: z.object({
       client_reference_id: z.string().nullish(),
+      payment_status: z.string().nullish(), // "paid", "unpaid" or "no_payment_required"
       customer_details: z.object({
         email: z.string().nullish(),
         phone: z.string().nullish(),
@@ -31,12 +34,18 @@ const Body = z.object({
 const verify = (raw: string, c: Context) =>
   verifyTimestamped(raw, c.req.header("stripe-signature"), env.STRIPE_WEBHOOK_SECRET);
 
+const PAID_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
+
 const app = new Hono();
 
 app.post("/", async (c) => {
   const evt = await readSigned(c, verify, Body);
   if (evt instanceof Response) return evt;
-  if (evt.type !== "checkout.session.completed") return c.json({ ok: true, ignored: true });
+  if (!PAID_EVENTS.includes(evt.type)) return c.json({ ok: true, ignored: true });
+  if (evt.data.object.payment_status === "unpaid") {
+    emit({ dir: "in", source: "stripe", summary: "Stripe checkout completed, payment still pending; waiting for it to clear", data: evt });
+    return c.json({ ok: true, pending: true });
+  }
   return once(c, "stripe", evt.id, () => handle(c, evt));
 });
 

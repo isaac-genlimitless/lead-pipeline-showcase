@@ -7,6 +7,7 @@ import { env } from "../config";
 import { crm, forgetSends } from "../connectors/crm";
 import { advance } from "../core/leadMachine";
 import { firstNameOf, leads, type Lead } from "../core/leads";
+import { nowIso } from "../lib/clock";
 import { emit } from "../lib/events";
 import { verifyTimestamped } from "../lib/sign";
 import { once, readSigned } from "../lib/webhook";
@@ -20,7 +21,7 @@ const Body = z.object({
     email: z.string().email(),
     name: z.string().nullish(),
     rescheduled: z.boolean().nullish(),
-    scheduled_event: z.object({ start_time: z.string(), name: z.string().nullish() }),
+    scheduled_event: z.object({ start_time: z.iso.datetime({ offset: true }), name: z.string().nullish() }),
     tracking: z.object({ utm_content: z.string().nullish() }).nullish(),
   }),
 });
@@ -66,7 +67,7 @@ async function created(lead: Lead, payload: Event["payload"]) {
   if (rebooking) forgetSends(lead.id, PER_BOOKING);
   forgetSends(lead.id, ["rebook-link"]); // a later cancellation should offer the link again
   const updated = leads.update(lead.id, {
-    call_at, call_uri: payload.uri,
+    call_at, call_uri: payload.uri, call_booked_at: nowIso(),
     first_name: lead.first_name ?? firstNameOf(payload.name),
     email: lead.email ?? payload.email,
   })!;
@@ -82,7 +83,7 @@ async function canceled(lead: Lead, payload: Event["payload"]) {
     return;
   }
   // With no call time the sequence job sends no reminders and never marks the call done.
-  leads.update(lead.id, { call_at: null, call_uri: null });
+  leads.update(lead.id, { call_at: null, call_uri: null, call_booked_at: null });
   forgetSends(lead.id, PER_BOOKING);
   // A reschedule's new booking is on its way; only a real cancellation gets the rebook link.
   if (!payload.rescheduled) {
