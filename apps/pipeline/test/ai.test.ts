@@ -128,6 +128,11 @@ describe("intake (showcase path)", () => {
     assert.equal(recent().filter((e) => e.summary === "IntakeProfile Coastal Fit Studio").length, 1);
   });
 
+  it("keeps phrases that start with 'no' intact in must_avoid", async () => {
+    const t = transcript.slice(0, -1).concat({ role: "customer", text: "No pain no gain, don't say \"shred\"" });
+    assert.deepEqual((await ai.extractIntake(t)).must_avoid, ["No pain no gain", "shred"]);
+  });
+
   it("defaults the goal to 0 and the tone to friendly", async () => {
     const t = transcript.map((turn) =>
       turn.text === "About 1,200 would be great" ? { ...turn, text: "not sure yet" }

@@ -110,12 +110,13 @@ const parseGoal = (text: string) => {
 };
 
 // Commas separate items; "and" only does when there are no commas, so "before and after photos"
-// stays one item.
+// stays one item. Leading verbs ("avoid", "don't say") are dropped, but not a bare "no": in
+// "no pain no gain" it is part of the phrase the customer wants kept out.
 const parseAvoid = (text: string) =>
   text
     .split(/[,;]\s*(?:and\s+)?/i)
     .flatMap((part, _, parts) => (parts.length === 1 ? part.split(/\s+and\s+/i) : part))
-    .map((s) => s.trim().replace(/^(please\s+)?(avoid|never|no|don'?t (mention|say|use))\s+/i, "").replace(/[.!]+$/, ""))
+    .map((s) => s.trim().replace(/^(please\s+)?(avoid|never|don'?t (mention|say|use))\s+/i, "").replace(/^["']|["'.!]+$/g, ""))
     .filter((s) => s && !/^(nothing|none|n\/a)$/i.test(s));
 
 /** Map each customer answer to a profile field using the bot question just before it. */
