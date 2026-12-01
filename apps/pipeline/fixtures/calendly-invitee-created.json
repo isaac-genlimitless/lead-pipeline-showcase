@@ -1,0 +1,17 @@
+{
+  "event": "invitee.created",
+  "created_at": "2026-12-01T16:05:33.000000Z",
+  "payload": {
+    "uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4",
+    "email": "dana@coastalfit.co",
+    "name": "Dana Ruiz",
+    "scheduled_event": {
+      "name": "Growth Call",
+      "start_time": "2026-12-03T17:00:00Z"
+    },
+    "tracking": {
+      "utm_source": "instagram",
+      "utm_content": "{{lead_id}}"
+    }
+  }
+}

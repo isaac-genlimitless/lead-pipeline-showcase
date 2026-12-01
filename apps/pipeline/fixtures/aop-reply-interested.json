@@ -1,0 +1,9 @@
+{
+  "event_id": "aop_evt_1002",
+  "type": "message.received",
+  "platform": "instagram",
+  "handle": "@coastal.fit.studio",
+  "conversation_id": "conv_ig_8841",
+  "text": "Honestly no, new sign-ups have been slow since the summer. What do you do exactly?",
+  "received_at": "2026-12-01T15:20:45Z"
+}

@@ -1,0 +1,10 @@
+{
+  "event_id": "aop_evt_1001",
+  "type": "message.sent",
+  "platform": "instagram",
+  "handle": "@coastal.fit.studio",
+  "conversation_id": "conv_ig_8841",
+  "text": "Hey Dana, loved the sunrise class reel from your studio! Quick question: are you booking new clients as fast as you'd like right now?",
+  "first_name": "Dana",
+  "received_at": "2026-12-01T14:02:11Z"
+}
