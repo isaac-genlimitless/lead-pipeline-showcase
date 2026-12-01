@@ -357,7 +357,7 @@ export async function advance(id: string, to: Stage, extra: { call_at?: string }
 }</script>
 
 <script type="text/plain" id="code-crm">// src/connectors/crm.ts
-// Outbound webhook into the CRM (GoHighLevel). The CRM is the record people look at;
+// Outbound webhook into the CRM. The CRM is the record people look at;
 // the pipeline decides what happens next. Emails also go out through here.
 const post = (event: string, data: object, summary: string, leadId: string) =>
   signedPost("crm", env.CRM_WEBHOOK_URL, { event, data, sent_at: nowIso() }, summary, leadId);
@@ -624,9 +624,9 @@ const NODES = {
       <p>Stages only move forward. A repeated or late webhook can't restart a sequence or send a sales email to someone who already paid.</p>
       <p>A job that runs every minute sends whatever emails and texts are due for each lead's stage.</p>`,
     payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "sms_opt_out": false, "business": null} },
-  crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "GoHighLevel", code: "code-crm",
+  crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "contacts · stages · email", code: "code-crm",
     file: "src/connectors/crm.ts", endpoint: "→ CRM_WEBHOOK_URL",
-    does: `<p>GoHighLevel is the record people look at. The pipeline sends it four kinds of events:</p>
+    does: `<p>The CRM is the record people look at. The pipeline sends it four kinds of events:</p>
       <ul><li><code>contact.upsert</code>: email, phone, social handle</li><li><code>conversation.log</code>: every DM in and out</li><li><code>pipeline.stage</code>: keeps the CRM pipeline matched to the lead's stage</li><li><code>email.send</code>: which email template to send</li></ul>`,
     payload: {"event": "contact.upsert", "data": {"external_id": "lead_7c1e5a90", "email": "dana@coastalfit.co", "phone": "+15125550142", "first_name": "Dana", "source": "instagram", "social_handle": "@coastal.fit.studio"}, "sent_at": "2026-12-01T15:41:10Z"} },
   email:    { x: 800, y: 190, w: 170, h: 66, kind: "out", tag: "OUTBOUND · VIA CRM", title: "Email", sub: "reminders · follow-up · welcome", code: "code-email",

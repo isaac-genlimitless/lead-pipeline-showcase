@@ -1,4 +1,4 @@
-// Outbound webhook into the CRM (GoHighLevel). The CRM is the record people look at;
+// Outbound webhook into the CRM. The CRM is the record people look at;
 // the pipeline decides what happens next. Emails also go out through here.
 import { env } from "../config";
 import { getDb } from "../db";
