@@ -402,7 +402,21 @@ export const crm = {
       `CRM email.send ${template}`, lead.id);
     return true;
   },
-};</script>
+
+  /** Stop every email and SMS the CRM still has queued or scheduled for this lead. */
+  cancelSequences: (lead: Lead, reason: string) =>
+    command(lead, "cancel-sales", "sequence.cancel", { channels: ["email", "sms"], sequences: "all", reason },
+      "CRM sequence.cancel: all queued email + SMS"),
+
+  /** Enrol the lead in a CRM sequence, e.g. the onboarding emails and texts after a purchase. */
+  startSequence: (lead: Lead, sequence: string, vars: Record<string, unknown> = {}) =>
+    command(lead, `start:${sequence}`, "sequence.start",
+      { sequence, channels: ["email", "sms"], to: lead.email, phone: lead.phone, sms_opt_out: !!lead.sms_opt_out, vars: { first_name: lead.first_name, ...vars } },
+      `CRM sequence.start ${sequence}`),
+};
+
+// command(): sent once per lead, recorded only after the CRM accepts it; a rejection throws
+// so the inbound webhook fails and the provider's retry runs it again.</script>
 
 <script type="text/plain" id="code-email">// src/jobs/sequences.ts
 // A lead's stage is the switch: each stage has its own sequence, so once someone pays
@@ -527,8 +541,9 @@ async function canceled(lead: Lead, payload: Event["payload"]) {
 }</script>
 
 <script type="text/plain" id="code-stripe">// src/webhooks/stripe.ts
-// A paid checkout turns the lead into a customer. Once the stage is CUSTOMER the
-// timed sales emails stop (the sequence job keys on stage).
+// A paid checkout turns the lead into a customer and switches them from sales to onboarding:
+// the CRM is told to cancel every email and SMS it still has queued, then to start the
+// onboarding sequence. The pipeline's own sales emails stop too (the sequence job keys on stage).
 // With delayed methods such as ACH, checkout completes unpaid and the money arrives later as
 // checkout.session.async_payment_succeeded, so "completed" alone is not a payment.
 const PAID_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
@@ -561,11 +576,18 @@ async function handle(c: Context, evt: z.infer<typeof Body>) {
     first_name: lead.first_name ?? firstNameOf(details?.name),
   })!;
 
-  const result = await advance(lead.id, "CUSTOMER");
-  if (result.changed) {
-    await crm.sendEmail(result.lead, "welcome-start-onboarding", { onboarding_url: onboardingLink(lead.id) });
-    await sendSms(result.lead, "welcome");
-  }
+  const { lead: customer } = await advance(lead.id, "CUSTOMER");
+  // Already past CUSTOMER (onboarded): a late or second payment event changes nothing.
+  if (customer.stage !== "CUSTOMER") return c.json({ ok: true });
+
+  // Each step runs once per lead. If the CRM rejects the cancel or the start, this throws, Stripe
+  // retries the event, and the retry (which finds the lead already CUSTOMER) picks up from there.
+  // Cancel first, so no sales email or text can go out after the onboarding ones begin.
+  const onboarding_url = onboardingLink(lead.id);
+  await crm.cancelSequences(customer, `payment ${evt.id}`);
+  await crm.startSequence(customer, "onboarding", { onboarding_url });
+  await crm.sendEmail(customer, "welcome-start-onboarding", { onboarding_url });
+  await sendSms(customer, "welcome");
   return c.json({ ok: true });
 }</script>
 
@@ -659,7 +681,8 @@ const NODES = {
   stripe:   { x: 30,  y: 330, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Stripe", sub: "checkout.session.completed", code: "code-stripe",
     file: "src/webhooks/stripe.ts", endpoint: "POST /webhooks/stripe",
     does: `<p>When the lead pays, Stripe calls the pipeline. This is the switch in the whole flow:</p>
-      <ul><li>The lead moves to <b>CUSTOMER</b>, so the sales emails stop on the next tick.</li><li>The welcome email goes out with a private link to the onboarding chat.</li><li>A welcome SMS goes out.</li></ul>
+      <ul><li>The lead moves to <b>CUSTOMER</b>, so the pipeline's own sales emails stop on the next tick.</li><li>A <code>sequence.cancel</code> webhook tells the CRM to cancel every email and SMS it still has queued for them.</li><li>A <code>sequence.start</code> webhook enrols them in the CRM's onboarding sequence.</li><li>The welcome email goes out with a private link to the onboarding chat, and a welcome SMS.</li></ul>
+      <p>If the CRM rejects the cancel, the webhook fails and Stripe's retry finishes the job, so onboarding never starts while sales messages are still queued.</p>
       <p>In the showcase this replays a recorded test-mode event. Nothing is charged.</p>`,
     payload: {"id": "evt_1QdXyZ2eZvKYlo2C0aBcDeFg", "object": "event", "type": "checkout.session.completed", "created": 1796410800, "livemode": false, "data": {"object": {"id": "cs_test_a1B2c3D4e5F6g7H8", "object": "checkout.session", "mode": "payment", "payment_status": "paid", "amount_total": 199700, "currency": "usd", "client_reference_id": "lead_7c1e5a90", "customer_details": {"email": "dana@coastalfit.co", "name": "Dana Ruiz", "phone": "+15125550142"}}}} },
   bot:      { x: 30,  y: 460, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Onboarding Chat", sub: "collects business info", code: "code-bot",
@@ -683,8 +706,8 @@ const NODES = {
     payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "call_uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", "call_booked_at": "2026-12-01T16:05:33Z", "sms_opt_out": false, "business": null} },
   crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "contacts · stages · email", code: "code-crm",
     file: "src/connectors/crm.ts", endpoint: "→ CRM_WEBHOOK_URL",
-    does: `<p>The CRM is the record people look at. The pipeline sends it four kinds of events:</p>
-      <ul><li><code>contact.upsert</code>: email, phone, social handle</li><li><code>conversation.log</code>: every DM in and out</li><li><code>pipeline.stage</code>: keeps the CRM pipeline matched to the lead's stage</li><li><code>email.send</code>: which email template to send</li></ul>`,
+    does: `<p>The CRM is the record people look at. The pipeline sends it six kinds of events:</p>
+      <ul><li><code>contact.upsert</code>: email, phone, social handle</li><li><code>conversation.log</code>: every DM in and out</li><li><code>pipeline.stage</code>: keeps the CRM pipeline matched to the lead's stage</li><li><code>email.send</code>: which email template to send</li><li><code>sequence.cancel</code>: on payment, cancel every queued email and SMS</li><li><code>sequence.start</code>: then start the onboarding sequence</li></ul>`,
     payload: {"event": "contact.upsert", "data": {"external_id": "lead_7c1e5a90", "email": "dana@coastalfit.co", "phone": "+15125550142", "first_name": "Dana", "source": "instagram", "social_handle": "@coastal.fit.studio"}, "sent_at": "2026-12-01T15:41:10Z"} },
   email:    { x: 800, y: 190, w: 170, h: 66, kind: "out", tag: "OUTBOUND · VIA CRM", title: "Email", sub: "reminders · follow-up · welcome", code: "code-email",
     file: "src/jobs/sequences.ts", endpoint: "→ CRM email.send",
@@ -740,8 +763,8 @@ const STEPS = [
     hops: [["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["outb", "→ CRM email.send reminder-24h"], ["outb", "→ CRM email.send reminder-1h"], ["outb", "→ SMS reminder-1h → +15125550142"]] },
   { t: "Day 2 · 17:45", title: "Follow-up emails", d: "Call done. One follow-up email a day, up to 4 days.", stage: "CALL_DONE", focus: "email",
     hops: [["core-crm", false], ["crm-email", false]], log: [["stb", "● stage CALL_BOOKED → CALL_DONE"], ["outb", "→ CRM pipeline.stage CALL_DONE"], ["outb", "→ CRM email.send post-call-day-1"], ["outb", "→ CRM email.send post-call-day-2"]] },
-  { t: "Day 4 · 14:20", title: "They buy", d: "Stripe webhook. Sales emails stop; welcome email + SMS.", stage: "CUSTOMER", focus: "stripe",
-    hops: [["stripe-core", false], ["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["inb", "← Stripe checkout completed dana@coastalfit.co"], ["stb", "● stage CALL_DONE → CUSTOMER"], ["outb", "→ CRM pipeline.stage CUSTOMER"], ["outb", "→ CRM email.send welcome-start-onboarding"], ["outb", "→ SMS welcome → +15125550142"]] },
+  { t: "Day 4 · 14:20", title: "They buy", d: "Stripe webhook. CRM cancels all queued sales email + SMS, starts onboarding; welcome email + SMS.", stage: "CUSTOMER", focus: "stripe",
+    hops: [["stripe-core", false], ["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["inb", "← Stripe checkout completed dana@coastalfit.co"], ["stb", "● stage CALL_DONE → CUSTOMER"], ["outb", "→ CRM pipeline.stage CUSTOMER"], ["outb", "→ CRM sequence.cancel: all queued email + SMS"], ["outb", "→ CRM sequence.start onboarding"], ["outb", "→ CRM email.send welcome-start-onboarding"], ["outb", "→ SMS welcome → +15125550142"]] },
   { t: "Day 5 · 10:22", title: "Onboarding chat", d: "Customer finishes the chat. AI builds the IntakeProfile.", stage: "CUSTOMER", focus: "bot",
     hops: [["bot-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← onboarding chat finished (14 turns)"], ["aib", "AI IntakeProfile Coastal Fit Studio"], ["outb", "→ CRM contact.upsert dana@coastalfit.co"]] },
   { t: "Day 5 · 10:23", title: "Account built", d: "Hand-off to the account builder (redacted). Customer sees what's next.", stage: "ONBOARDED", focus: "builder",

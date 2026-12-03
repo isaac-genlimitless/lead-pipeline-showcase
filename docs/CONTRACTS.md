@@ -11,7 +11,7 @@ Change stage only with `advance(id, to, { call_at? })` from `src/core/leadMachin
 `leads.upsertByHandle / findById / findByEmail / findByConversation / update / appendMessage / thread / stageAt / inStage`, plus `firstTime(source, eventId)` for idempotency.
 
 ## Outbound (`src/connectors/*`)
-- `crm.upsertContact(lead, extraFields?)`, `crm.logConversation(lead, in, out)`, `crm.setStage` (called by advance), `crm.sendEmail(lead, template, vars?)` (once per lead+template, returns false on repeat)
+- `crm.upsertContact(lead, extraFields?)`, `crm.logConversation(lead, in, out)`, `crm.setStage` (called by advance), `crm.sendEmail(lead, template, vars?)` (once per lead+template, returns false on repeat), `crm.cancelSequences(lead, reason)` and `crm.startSequence(lead, sequence, vars?)` (CRM `sequence.cancel` / `sequence.start`; once per lead, recorded in `crm_commands` only after the CRM accepts, throw on rejection so the inbound webhook is retried)
 - `aop.sendMessage(lead, text)` (also appends to the thread)
 - `sendSms(lead, "reminder-1h" | "welcome")` (once per lead+template; skips opted-out / no phone)
 All go through `signedPost`, which in showcase mode records to the `outbox` table and the event log instead of sending.

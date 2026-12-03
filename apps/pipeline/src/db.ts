@@ -41,6 +41,15 @@ CREATE TABLE IF NOT EXISTS sends (
   PRIMARY KEY (lead_id, channel, template)
 );
 
+-- One-off CRM commands per lead (cancel the sales sequences, start onboarding). A row is written
+-- only once the CRM accepts the command, so a failed one is retried with the provider's retry.
+CREATE TABLE IF NOT EXISTS crm_commands (
+  lead_id TEXT NOT NULL,
+  command TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  PRIMARY KEY (lead_id, command)
+);
+
 -- Webhook providers retry. This makes every handler idempotent.
 CREATE TABLE IF NOT EXISTS seen_events (
   source   TEXT NOT NULL,

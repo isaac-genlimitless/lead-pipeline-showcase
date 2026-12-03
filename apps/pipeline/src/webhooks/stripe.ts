@@ -1,5 +1,7 @@
 // Inbound webhook from Stripe: a paid checkout turns the lead into a customer.
-// Once the stage is CUSTOMER the timed sales emails stop (the sequence job keys on stage).
+// A payment switches the lead from sales to onboarding: the CRM is told to cancel every email
+// and SMS it still has queued, then to start the onboarding sequence. The pipeline's own timed
+// sales emails stop too, because the sequence job keys on stage.
 // With delayed methods such as ACH, checkout completes unpaid and the money arrives later as
 // checkout.session.async_payment_succeeded, so "completed" alone is not a payment.
 import { Hono, type Context } from "hono";
@@ -67,11 +69,18 @@ async function handle(c: Context, evt: z.infer<typeof Body>) {
     first_name: lead.first_name ?? firstNameOf(details?.name),
   })!;
 
-  const result = await advance(lead.id, "CUSTOMER");
-  if (result.changed) {
-    await crm.sendEmail(result.lead, "welcome-start-onboarding", { onboarding_url: onboardingLink(lead.id) });
-    await sendSms(result.lead, "welcome");
-  }
+  const { lead: customer } = await advance(lead.id, "CUSTOMER");
+  // Already past CUSTOMER (onboarded): a late or second payment event changes nothing.
+  if (customer.stage !== "CUSTOMER") return c.json({ ok: true });
+
+  // Each step runs once per lead. If the CRM rejects the cancel or the start, this throws, Stripe
+  // retries the event, and the retry (which finds the lead already CUSTOMER) picks up from there.
+  // Cancel first, so no sales email or text can go out after the onboarding ones begin.
+  const onboarding_url = onboardingLink(lead.id);
+  await crm.cancelSequences(customer, `payment ${evt.id}`);
+  await crm.startSequence(customer, "onboarding", { onboarding_url });
+  await crm.sendEmail(customer, "welcome-start-onboarding", { onboarding_url });
+  await sendSms(customer, "welcome");
   return c.json({ ok: true });
 }
 
