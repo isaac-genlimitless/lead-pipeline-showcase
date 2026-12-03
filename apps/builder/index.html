@@ -215,6 +215,50 @@ kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bot
 .toast.show { opacity: 1; }
 
 .only-narrow { display: none; }
+/* Field mapper */
+.mp { display: grid; gap: 10px; position: relative; }
+.mp-bar { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); grid-column: 1 / -1; }
+.mp-bar .grow { flex: 1; }
+.mp-col { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.mp-colhead { font: 600 12.5px var(--f-display); display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 2px 0 4px; }
+.mp-colhead input { width: 140px; padding: 3px 8px; font-size: 12px; }
+.mp-row { display: grid; gap: 4px; padding: 7px 9px 8px; margin-left: calc(var(--d, 0) * 12px); border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); cursor: pointer; }
+.mp-row.static { cursor: default; }
+.mp-row:hover:not(.static) { border-color: var(--line-strong); }
+.mp-row.active { border-color: var(--signal); box-shadow: 0 0 0 2px color-mix(in srgb, var(--signal) 25%, transparent); }
+.mp-row.missing { border-style: dashed; border-color: var(--warn); }
+.mp.dragging .mp-targets .mp-row { border-style: dashed; border-color: var(--in); }
+.mp-row.over { border-color: var(--in) !important; border-style: solid !important; background: color-mix(in srgb, var(--in) 12%, var(--surface-2)); }
+.mp-tname { display: flex; gap: 7px; align-items: baseline; font-size: 12.5px; min-width: 0; }
+.mp-type { font: 10.5px var(--f-mono); color: var(--muted); white-space: nowrap; }
+.mp-req { font: 600 9.5px var(--f-mono); color: var(--warn); text-transform: uppercase; letter-spacing: .06em; }
+.mp-slot { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.mp-pill { font: 12px var(--f-mono); color: var(--in); border-color: color-mix(in srgb, var(--in) 45%, var(--line)); background: color-mix(in srgb, var(--in) 8%, var(--surface)); padding: 3px 8px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+.mp-pick { font-size: 12px; color: var(--muted); border-style: dashed; padding: 4px 9px; flex: 1; text-align: left; background: transparent; }
+.mp-select { flex: 1; padding: 4px 6px; font-size: 12px; }
+.mp-val { font: 11.5px var(--f-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.mp-fixed { flex: 1; padding: 3px 8px !important; font-size: 12px !important; }
+.mp-warn { font-size: 11.5px; color: var(--warn); }
+.mp-group { font: 600 11px var(--f-mono); color: var(--muted); margin: 6px 0 0 calc(var(--d, 0) * 12px); }
+.mp-group::after { content: " {"; opacity: .5; }
+.mp-tray details { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.mp-tray summary { cursor: pointer; padding: 6px 9px; font: 600 12px var(--f-display); }
+.mp-srcs { display: grid; gap: 3px; padding: 0 6px 8px; }
+.mp-src { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 7px; align-items: baseline; text-align: left; margin-left: calc(var(--d, 0) * 12px); padding: 4px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); cursor: grab; font-size: 12px; }
+.mp-src:hover, .mp-src.active { border-color: var(--in); }
+.mp-src.active { background: color-mix(in srgb, var(--in) 12%, var(--surface-2)); }
+.mp-src.used .mono::after { content: " ✓"; color: var(--ok); }
+.mp-sub { font: 11px var(--f-mono); color: var(--muted); margin: 4px 0 0 calc(var(--d, 0) * 12px); }
+.mp-add { display: flex; gap: 6px; margin-top: 4px; }
+.mp-add input { flex: 1; padding: 3px 8px; font-size: 12px; }
+.mp.wide { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1.2fr); }
+.mp.wide .mp-col { max-height: 66vh; overflow: auto; padding-right: 4px; }
+.mp-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.mp-lines path { fill: none; stroke: var(--in); stroke-width: 1.6; opacity: .8; }
+.mp-lines path.warn { stroke: var(--warn); stroke-dasharray: 4 3; }
+.mp-lines circle { fill: var(--in); }
+.modal.wide { width: min(1180px, 100%); max-height: 92vh; }
+@media (max-width: 860px) { .mp.wide { grid-template-columns: minmax(0, 1fr); } .mp.wide .mp-gutter, .mp-lines { display: none; } }
 @media (max-width: 1100px) { .main { grid-template-columns: 210px minmax(0, 1fr) 340px; } }
 @media (max-width: 860px) {
   .only-narrow { display: inline-flex; }
@@ -987,12 +1031,13 @@ insp.addEventListener("focusin", (ev) => { if (ev.target.matches("input[data-tpl
 
 function tabsFor(n) {
   switch (n.type) {
-    case "trigger.webhook": return [["endpoint", "Endpoint"], ["schema", "Schema"], ["sample", "Sample event"], ["notes", "Notes"]];
+    case "trigger.webhook": return [["endpoint", "Endpoint"], ["fields", "Fields"], ["schema", "Schema"], ["sample", "Sample event"], ["notes", "Notes"]];
     case "trigger.schedule": return [["settings", "Settings"], ["notes", "Notes"]];
     case "ai.agent": return [["settings", "Agent"], ["schema", "Output schema"], ["mock", "Test output"], ["notes", "Notes"]];
-    case "action.http": return [["settings", "Request"], ["body", "Body"], ["schema", "Payload schema"], ["notes", "Notes"]];
+    case "action.http": return [["settings", "Request"], ["map", "Map fields"], ["body", "Body JSON"], ["schema", "Payload schema"], ["notes", "Notes"]];
     case "logic.router": return [["branches", "Branches"], ["notes", "Notes"]];
-    case "logic.transform": return [["body", "Mapping"], ["settings", "Settings"], ["notes", "Notes"]];
+    case "logic.transform": return [["map", "Map fields"], ["body", "Mapping JSON"], ["settings", "Settings"], ["notes", "Notes"]];
+    case "logic.lead": return [["settings", "Settings"], ["map", "Map fields"], ["notes", "Notes"]];
     default: return [["settings", "Settings"], ["notes", "Notes"]];
   }
 }
@@ -1105,6 +1150,8 @@ function renderNodeTab(n, t, body) {
     body.innerHTML = fText("notes", "Notes for your team", n.notes || "", { area: true, rows: 8 }) + `<div class="note">Block id <span class="mono">${esc(n.id)}</span> · type <span class="mono">${esc(n.type)}</span></div>`;
     bindText("notes", (v) => (n.notes = v)); return;
   }
+  if (t === "map" && mapSpec(n)) return renderMapTab(n, body);
+  if (t === "fields" && n.type === "trigger.webhook") return renderTriggerFields(n, body);
   switch (n.type) {
     case "trigger.webhook": {
       if (t === "endpoint") {
@@ -1147,11 +1194,21 @@ function renderNodeTab(n, t, body) {
         return;
       }
       if (t === "sample") {
-        body.innerHTML = `<div class="note">The event a test run sends. Paste a real payload from the platform's webhook log to test with it.</div>` + fJson("sampleBox", "Sample event", c.sample) + `<div class="row">${fSelect("testStage", "Test lead starts at stage", c.testStage, wf.stages.order)}</div>`;
+        body.innerHTML = `<div class="note">The event a test run sends. Paste a real payload from the platform's webhook log: new fields are added to the schema and show up in <b>Fields</b> and every <b>Map fields</b> tab.</div>` + fJson("sampleBox", "Sample event", c.sample) + `<div class="row">${fSelect("testStage", "Test lead starts at stage", c.testStage, wf.stages.order)}</div>`;
         bindJson(n, "sampleBox", "sample", () => c.sample, (v) => (c.sample = v), { onValid: (v, msg) => {
           if (!c.schema) { msg.innerHTML = ""; return; }
           const ve = validate(c.schema, v); msg.innerHTML = ve.length ? `<div class="note err">Fails the schema:<div class="errtext">${esc(ve.join("\n"))}</div></div>` : `<div class="oktext">✓ Matches the schema</div>`; } });
         $("#testStage").onchange = (ev) => { c.testStage = ev.target.value; commit(); syncRunStage(); };
+        // A new event teaches the schema its new fields, so every mapper downstream can use them straight away.
+        let before = JSON.stringify(c.sample);
+        $("#sampleBox").addEventListener("change", () => {
+          let v; try { v = JSON.parse($("#sampleBox").value); } catch { return; }
+          if (JSON.stringify(v) === before || typeOf(v) !== "object") return;
+          before = JSON.stringify(v);
+          if (!c.schema) { c.schema = inferSchema(v); toast("Schema generated from this event. Its fields are ready to map."); }
+          else { const added = { n: 0 }, merged = mergeSchema(c.schema, inferSchema(v), added); if (!added.n) return; c.schema = merged; toast(`${added.n} new field${added.n > 1 ? "s" : ""} from this event added to the schema and the mappers`); }
+          delete jsonDrafts[n.id + "|schema"]; commit(); refreshNode(n);
+        });
         return;
       }
       break;
@@ -1279,7 +1336,7 @@ function renderNodeTab(n, t, body) {
     case "logic.lead":
       body.innerHTML = fSelect("mode", "Mode", c.mode, [["find_or_create", "Find, or create if new"], ["find", "Find (stop if missing)"], ["update", "Update the current lead"]]) +
         (c.mode === "update" ? "" : `<div class="row">${fSelect("matchBy", "Match by", c.matchBy, ["id", "handle", "email", "phone", "conversation_id"])}<div class="grow">${fText("value", "Value", c.value, { tpl: true, mono: true })}</div></div>`) +
-        fJson("setBox", "Set fields on the lead", c.set, "blank values are skipped") + runIfField(n) + varChips(n);
+        fJson("setBox", "Set fields on the lead", c.set, "blank values are skipped · or use Map fields") + runIfField(n) + varChips(n);
       $("#mode").onchange = (ev) => { c.mode = ev.target.value; commit(); renderNodeTab(n, t, body); refreshNode(n); };
       if ($("#matchBy")) { $("#matchBy").onchange = (ev) => { c.matchBy = ev.target.value; commit(); refreshNode(n); }; bindText("value", (v) => (c.value = v), () => refreshNode(n)); }
       bindJson(n, "setBox", "set", () => c.set, (v) => (c.set = v), { onValid: () => refreshNode(n) });
@@ -1290,6 +1347,289 @@ function renderNodeTab(n, t, body) {
   }
   body.innerHTML = `<p class="muted">Nothing to configure.</p>`;
 }
+/* ---------------- Field mapper ----------------
+   Visual mapping for any block that builds an object from templates (lead fields, request
+   bodies, transforms). Sources are generated from what reaches the block: the trigger's JSON
+   Schema merged with the event it received, earlier steps' output schemas, the lead, the
+   environment. Targets come from the block's own schema. A mapping is stored as the same
+   {{path}} template the JSON editor shows, so both views always agree. */
+const LEAD_FIELDS = [
+  ["id", "string"], ["stage", "string"], ["first_name", "string"], ["email", "string", "email"], ["phone", "string"],
+  ["handle", "string"], ["platform", "string"], ["conversation_id", "string"], ["call_at", "string", "date-time"],
+  ["call_booked_at", "string", "date-time"], ["customer_at", "string", "date-time"], ["amount_paid", "integer"],
+  ["last_message", "string"], ["sms_opt_out", "boolean"], ["dm_opt_out", "boolean"],
+];
+const LEAD_READONLY = new Set(["id", "stage"]);
+const ONLY_VAR = new RegExp("^" + TPL.source + "$");
+const HAS_VAR = new RegExp(TPL.source);
+const mapState = {}; // nodeId -> { tgt, src, fixed, filter, closed }
+
+const schemaType = (s) => { if (!s) return undefined; const t = Array.isArray(s.type) ? s.type.find((x) => x !== "null") : s.type; return t || (s.enum ? typeOf(s.enum[0]) : s.const !== undefined ? typeOf(s.const) : undefined); };
+function mergeSchema(base, extra, added = { n: 0 }) {
+  if (!base) return clone(extra);
+  if (schemaType(base) === "object" && extra?.type === "object" && extra.properties) {
+    const out = { ...base, properties: { ...(base.properties || {}) } };
+    for (const [k, sub] of Object.entries(extra.properties)) {
+      if (!(k in out.properties)) { out.properties[k] = sub; added.n++; } else out.properties[k] = mergeSchema(out.properties[k], sub, added);
+    }
+    return out;
+  }
+  return base;
+}
+/** Flatten a schema (plus a sample, for fields the schema doesn't list) into rows: objects become headings. */
+function fieldsFrom(schema, sample, prefix, depth = 0, out = []) {
+  const s = sample !== undefined && sample !== null ? mergeSchema(schema, inferSchema(sample)) : schema;
+  if (!s || schemaType(s) !== "object" || !s.properties) return out;
+  const req = new Set(s.required || []);
+  for (const [k, sub] of Object.entries(s.properties)) {
+    const path = prefix + "." + k, v = sample && typeof sample === "object" ? sample[k] : undefined;
+    if (schemaType(sub) === "object" && sub.properties && depth < 6) { out.push({ path, name: k, group: true, depth }); fieldsFrom(sub, v, path, depth + 1, out); }
+    else out.push({ path, name: k, depth, type: schemaType(sub) || "any", format: sub.format, enum: sub.enum, sample: v, required: req.has(k) });
+  }
+  return out;
+}
+function mapSources(n) {
+  const ctx = previewCtx(n), groups = [];
+  const trig = upstreamTriggers(n.id)[0];
+  if (trig) groups.push({ key: "trigger", title: `Trigger · ${trig.name}`, fields: trig.type === "trigger.webhook" ? fieldsFrom(trig.config.schema, trig.config.sample, "trigger") : [] });
+  const seen = new Set();
+  for (const m of upstreamSteps(n.id)) {
+    if (seen.has(m.id)) continue; seen.add(m.id);
+    if (m.type === "ai.agent") groups.push({ key: "steps." + m.key, title: m.name, fields: fieldsFrom(m.config.schema, m.config.mock, "steps." + m.key) });
+    if (m.type === "logic.transform") groups.push({ key: "steps." + m.key, title: m.name, fields: fieldsFrom(null, resolve(m.config.mapping, ctx), "steps." + m.key) });
+  }
+  groups.push({ key: "lead", title: "Lead", fields: LEAD_FIELDS.map(([k, type, format]) => ({ path: "lead." + k, name: k, type, format, sample: ctx.lead[k], depth: 0 })) });
+  groups.push({ key: "env", title: "Environment", fields: wf.env.map((e) => ({ path: "env." + e.key, name: e.key, type: "string", sample: e.secret ? "••••••" : e.value, depth: 0 })) });
+  groups.push({ key: "sys", title: "System", fields: [{ path: "now", name: "now", type: "string", format: "date-time", sample: ctx.now, depth: 0 }] });
+  return groups;
+}
+/** Every primitive slot in obj, plus the ones its schema declares that obj doesn't have yet. */
+function leafTargets(obj, schema) {
+  const out = [];
+  const walk = (o, s, pre, depth) => {
+    const props = s?.properties || {}, req = new Set(s?.required || []);
+    const own = o && typeof o === "object" && !Array.isArray(o) ? Object.keys(o) : [];
+    for (const k of [...new Set([...own, ...Object.keys(props)])]) {
+      const path = pre ? pre + "." + k : k, v = o?.[k], sub = props[k];
+      const nested = (v && typeof v === "object" && !Array.isArray(v)) || (v === undefined && schemaType(sub) === "object" && sub.properties);
+      if (nested && depth < 6) { out.push({ path, name: k, group: true, depth }); walk(v, sub, path, depth + 1); continue; }
+      out.push({ path, name: k, depth, type: schemaType(sub) ?? (Array.isArray(v) ? "array" : undefined), format: sub?.format, enum: sub?.enum, konst: sub?.const, required: req.has(k) });
+    }
+  };
+  walk(obj, schema, "", 0);
+  return out;
+}
+function mapSpec(n) {
+  const c = n.config;
+  if (n.type === "logic.lead") return {
+    title: "Lead fields", draft: "set", obj: () => (c.set ||= {}), addPh: "custom_field",
+    targets: () => {
+      const keys = new Set(LEAD_FIELDS.filter(([k]) => !LEAD_READONLY.has(k)).map(([k]) => k));
+      Object.keys(c.set || {}).forEach((k) => keys.add(k));
+      return [...keys].map((k) => { const f = LEAD_FIELDS.find(([x]) => x === k); return { path: k, name: k, depth: 0, type: f?.[1], format: f?.[2] }; });
+    },
+  };
+  if (n.type === "logic.transform") return { title: "Output fields", draft: "mapping", obj: () => (c.mapping ||= {}), addPh: "field or parent.field", targets: () => leafTargets(c.mapping, null) };
+  if (n.type === "action.http") return { title: c.schema ? "Request body · from the payload schema" : "Request body", draft: "body", obj: () => (c.body ||= {}), addPh: "field or data.field", targets: () => leafTargets(c.body, c.schema) };
+  return null;
+}
+const getAt = (o, path) => path.split(".").reduce((x, k) => (x == null ? undefined : x[k]), o);
+function setAt(o, path, v) { const ks = path.split("."); let x = o; for (const k of ks.slice(0, -1)) { if (!x[k] || typeof x[k] !== "object" || Array.isArray(x[k])) x[k] = {}; x = x[k]; } x[ks.at(-1)] = v; }
+function delAt(o, path) { const ks = path.split("."); const p = ks.length > 1 ? getAt(o, ks.slice(0, -1).join(".")) : o; if (p && typeof p === "object") delete p[ks.at(-1)]; }
+function classify(v) {
+  if (v === undefined || v === null || v === "") return { kind: "empty" };
+  if (typeof v === "string") { const m = v.match(ONLY_VAR); return m ? { kind: "field", path: m[1], shift: (m[2] || "").trim() } : { kind: "fixed", text: v }; }
+  if (typeof v === "object") return { kind: "json", text: JSON.stringify(v) };
+  return { kind: "fixed", text: JSON.stringify(v) };
+}
+/** Why a source might not fit a target, or null. */
+function compat(src, tgt) {
+  if (!src || !tgt?.type) return null;
+  const st = src.type, tt = tgt.type;
+  if (tt === "string" && (st === "object" || st === "array")) return `${st === "array" ? "a list" : "an object"} into a text field`;
+  if ((tt === "integer" || tt === "number") && st !== "integer" && st !== "number") return `expects a number; this is ${st}`;
+  if (tt === "boolean" && st !== "boolean") return `expects true or false; this is ${st}`;
+  if (tt === "array" && st !== "array") return "expects a list";
+  if (tgt.format && FORMATS[tgt.format] && src.format !== tgt.format && typeof src.sample === "string" && !FORMATS[tgt.format](src.sample)) return `the sample "${trunc(src.sample, 30)}" isn't a valid ${tgt.format}`;
+  if (tgt.enum && src.enum && src.enum.some((x) => !tgt.enum.includes(x))) return "some of its values aren't allowed here";
+  if (tgt.enum && !src.enum && src.sample !== undefined && !tgt.enum.includes(src.sample)) return `"${trunc(String(src.sample), 30)}" isn't one of ${tgt.enum.join(", ")}`;
+  return null;
+}
+const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+const showVal = (v) => (v === undefined ? "" : trunc(typeof v === "string" ? v : JSON.stringify(v), 48));
+const SYN = {
+  email: ["email_address", "customer_email", "mail"], to: ["email"], phone: ["phone_number", "mobile", "tel"],
+  first_name: ["firstname", "given_name"], external_id: ["lead_id", "client_reference_id"], call_at: ["start_time", "scheduled_at"],
+  conversation_id: ["thread_id"], handle: ["username"], platform: ["source"], last_message: ["text", "message"], amount_paid: ["amount_total", "amount"],
+};
+const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Fill empty targets with the best same-name (or known synonym) field that fits. Returns how many. */
+function autoMap(n) {
+  const spec = mapSpec(n), obj = spec.obj();
+  const sources = mapSources(n).flatMap((g, gi) => g.key === "env" ? [] : g.fields.filter((f) => !f.group).map((f) => ({ ...f, gi })));
+  let count = 0;
+  for (const t of spec.targets()) {
+    if (t.group || t.konst !== undefined || classify(getAt(obj, t.path)).kind !== "empty") continue;
+    const syn = new Set((SYN[t.name] || []).map(norm));
+    let best = null, bestScore = 0;
+    for (const s of sources) {
+      if (n.type === "logic.lead" && s.path.startsWith("lead.")) continue; // a lead field from itself
+      const sn = norm(s.name);
+      let sc = sn === norm(t.name) ? 4 : syn.has(sn) ? 3 : 0;
+      if (!sc) continue;
+      if (compat(s, t)) sc -= 2;
+      if (t.format && s.format === t.format) sc += 0.5;
+      sc -= s.gi * 0.1; // the trigger's own data wins over the lead's copy
+      if (sc > bestScore) { best = s; bestScore = sc; }
+    }
+    if (best && bestScore >= 2.5) { setAt(obj, t.path, `{{${best.path}}}`); count++; }
+  }
+  return count;
+}
+
+function renderMapTab(n, body) {
+  body.innerHTML = `<div id="mapHost"></div>`;
+  renderMapper(n, $("#mapHost", body), {});
+}
+function openMapperModal(n) {
+  openModal(`<div class="row"><h2 class="grow">Map fields · ${esc(n.name)}</h2><button class="primary" id="mpDone">Done</button></div><div id="mapWide"></div>`);
+  $("#modal").classList.add("wide");
+  modalOnClose = () => { $("#modal").classList.remove("wide"); renderInspector(); };
+  $("#mpDone").onclick = closeModal;
+  renderMapper(n, $("#mapWide"), { wide: true });
+}
+function renderMapper(n, host, { wide = false }) {
+  const spec = mapSpec(n); if (!spec) return;
+  const st = (mapState[n.id] ||= { tgt: null, src: null, fixed: null, filter: "", closed: { env: true } });
+  const obj = spec.obj(), ctx = previewCtx(n), sources = mapSources(n), targets = spec.targets();
+  const srcBy = new Map(sources.flatMap((g) => g.fields).map((f) => [f.path, f]));
+  const used = new Set();
+  const leaves = targets.filter((t) => !t.group);
+  const rows = targets.map((t) => {
+    if (t.group) return `<div class="mp-group" style="--d:${t.depth}">${esc(t.name)}</div>`;
+    const v = getAt(obj, t.path), cl = st.fixed === t.path && classify(v).kind === "empty" ? { kind: "fixed", text: "" } : classify(v);
+    const src = cl.kind === "field" ? srcBy.get(cl.path) : null;
+    if (src) used.add(src.path);
+    const warn = cl.kind === "field" ? (src ? compat(src, t) : cl.path.startsWith("steps.") || cl.path.startsWith("trigger.") ? "not in the data that reaches this block" : null) : null;
+    const preview = cl.kind === "empty" ? "" : showVal(resolve(v, ctx));
+    let slot;
+    if (cl.kind === "field") slot = `<button class="mp-pill" data-pick title="${esc(cl.path)}">${esc(cl.path)}${cl.shift ? " " + esc(cl.shift) : ""}</button><span class="mp-val">${esc(preview)}</span><button class="ghost sm" data-clear aria-label="Clear ${esc(t.name)}">✕</button>`;
+    else if (cl.kind === "fixed") slot = `<input class="code mp-fixed" data-fixed value="${esc(cl.text)}" placeholder="fixed value" spellcheck="false"><button class="ghost sm" data-pick aria-label="Choose a field for ${esc(t.name)}">▾</button>${cl.text ? `<button class="ghost sm" data-clear aria-label="Clear ${esc(t.name)}">✕</button>` : ""}`;
+    else if (cl.kind === "json") slot = `<span class="mp-val mono">${esc(trunc(cl.text, 60))}</span><span class="muted" style="font-size:11.5px">edit as JSON</span>`;
+    else slot = `<button class="mp-pick" data-pick>${wide ? "Drop a field here, or choose…" : "Drop or choose a field…"}</button>`;
+    const missing = t.required && cl.kind === "empty";
+    return `<div class="mp-row${st.tgt === t.path ? " active" : ""}${missing ? " missing" : ""}" data-tgt="${esc(t.path)}" ${src ? `data-from="${esc(src.path)}"` : ""} ${warn ? "data-warn" : ""} style="--d:${t.depth}">
+      <div class="mp-tname"><span class="mono">${esc(t.name)}</span><span class="mp-type">${esc(t.type || "any")}${t.format ? " · " + esc(t.format) : ""}</span>${t.required ? `<span class="mp-req">required</span>` : ""}</div>
+      <div class="mp-slot">${slot}</div>${warn ? `<div class="mp-warn">⚠ ${esc(warn)}</div>` : ""}</div>`;
+  }).join("");
+  const mapped = leaves.filter((t) => classify(getAt(obj, t.path)).kind !== "empty").length;
+  const tray = `<div class="mp-col mp-tray"><div class="mp-colhead"><span>Data you can map</span><input type="search" data-filter placeholder="Filter" value="${esc(st.filter)}" aria-label="Filter fields"></div>
+    ${sources.map((g) => `<details data-g="${esc(g.key)}" ${st.closed[g.key] ? "" : "open"}><summary>${esc(g.title)} <span class="muted">${g.fields.filter((f) => !f.group).length}</span></summary><div class="mp-srcs">
+      ${g.fields.length ? g.fields.map((f) => f.group ? `<div class="mp-sub" style="--d:${f.depth}" data-sub="${esc(f.path)}">${esc(f.name)}</div>`
+        : `<button class="mp-src${used.has(f.path) ? " used" : ""}${st.src === f.path ? " active" : ""}" draggable="true" data-src="${esc(f.path)}" style="--d:${f.depth}" title="${esc(f.path)}"><span class="mono">${esc(f.name)}</span><span class="mp-type">${esc(f.type)}${f.format ? " · " + esc(f.format) : ""}</span><span class="mp-val">${esc(showVal(f.sample))}</span></button>`).join("")
+        : `<div class="muted" style="font-size:12px;padding:2px 4px">${g.key === "trigger" ? "No event yet. Paste one under the trigger's Sample event." : "Nothing here."}</div>`}</div></details>`).join("")}</div>`;
+  const tcol = `<div class="mp-col mp-targets"><div class="mp-colhead"><span>${esc(spec.title)}</span><span class="muted">${mapped}/${leaves.length} mapped</span></div>${rows}
+    <div class="mp-add"><input class="code" data-addpath placeholder="${esc(spec.addPh)}" spellcheck="false" aria-label="New field name"><button class="sm" data-add>+ Add field</button></div></div>`;
+  const hint = st.tgt ? `Now pick the field for <b class="mono">${esc(st.tgt)}</b>: click it ${wide ? "on the left" : "below"}, or drag it.`
+    : st.src ? `Now click the target for <b class="mono">${esc(st.src)}</b>.` : "Drag a field onto a target, click a target and then a field, or choose from the list.";
+  host.innerHTML = `<div class="mp${wide ? " wide" : ""}"><div class="mp-bar"><span class="grow">${hint}</span><button class="sm" data-auto title="Match empty targets to fields with the same name">Auto-map</button>${wide ? "" : `<button class="sm" data-wide>⤢ Wide view</button>`}</div>
+    ${wide ? tray + `<div class="mp-gutter"></div>` + tcol + `<svg class="mp-lines" aria-hidden="true"></svg>` : tcol + tray}</div>`;
+
+  const rerender = () => { renderMapper(n, host, { wide }); };
+  const assign = (path, value, { next = false } = {}) => {
+    if (value === undefined) delAt(obj, path); else setAt(obj, path, value);
+    delete jsonDrafts[n.id + "|" + spec.draft];
+    if (st.fixed === path) st.fixed = null;
+    st.src = null;
+    if (next) { const i = leaves.findIndex((t) => t.path === path); st.tgt = leaves.slice(i + 1).find((t) => classify(getAt(obj, t.path)).kind === "empty")?.path || null; } else st.tgt = null;
+    commit(); refreshNode(n); rerender();
+  };
+  const fixedValue = (t, text) => { // keep numbers and booleans typed when the target wants them
+    if (["integer", "number", "boolean"].includes(t?.type)) { try { const v = JSON.parse(text); if (typeOf(v) === t.type || (t.type === "number" && typeof v === "number")) return v; } catch {} }
+    return text;
+  };
+  const openPicker = (row) => {
+    const t = leaves.find((x) => x.path === row.dataset.tgt), cur = getAt(obj, t.path), slot = $(".mp-slot", row);
+    const opts = sources.map((g) => `<optgroup label="${esc(g.title)}">${g.fields.filter((f) => !f.group).map((f) => `<option value="${esc(`{{${f.path}}}`)}" ${cur === `{{${f.path}}}` ? "selected" : ""}>${esc(f.path.replace(/^(trigger|steps\.[\w-]+|lead|env)\./, ""))}  (${esc(f.type)})${f.sample !== undefined && f.sample !== "" ? "  " + esc(showVal(f.sample)) : ""}${compat(f, t) ? "  ⚠" : ""}</option>`).join("")}</optgroup>`).join("");
+    slot.innerHTML = `<select class="mp-select" aria-label="Field for ${esc(t.name)}"><option value="">— nothing —</option>${opts}<option value="__fixed">Fixed value…</option></select>`;
+    const sel_ = $("select", slot); sel_.focus(); try { sel_.showPicker(); } catch {}
+    sel_.onchange = () => { if (sel_.value === "__fixed") { st.fixed = t.path; if (classify(cur).kind === "field") delAt(obj, t.path); rerender(); $(`[data-tgt="${CSS.escape(t.path)}"] [data-fixed]`, host)?.focus(); return; } assign(t.path, sel_.value || undefined); };
+    sel_.onblur = () => setTimeout(() => { if (document.activeElement !== sel_ && host.contains(sel_)) rerender(); }, 150);
+  };
+
+  host.onclick = (ev) => {
+    const row = ev.target.closest("[data-tgt]");
+    if (ev.target.closest("[data-auto]")) { const k = autoMap(n); delete jsonDrafts[n.id + "|" + spec.draft]; if (k) { commit(); refreshNode(n); } toast(k ? `Mapped ${k} field${k > 1 ? "s" : ""} by name. Check the ones marked ⚠.` : "Nothing new to match by name."); return rerender(); }
+    if (ev.target.closest("[data-wide]")) return openMapperModal(n);
+    if (ev.target.closest("[data-add]")) { const inp = $("[data-addpath]", host), p = inp.value.trim().replace(/^\.+|\.+$/g, ""); if (!/^[\w-]+(\.[\w-]+)*$/.test(p)) return toast("Use letters, digits and _ ; dots for nesting"); if (getAt(obj, p) !== undefined) return toast("That field exists"); st.tgt = p; setAt(obj, p, ""); commit(); return rerender(); }
+    if (ev.target.closest("[data-clear]") && row) return assign(row.dataset.tgt, undefined);
+    if (ev.target.closest("[data-pick]") && row) return openPicker(row);
+    const src = ev.target.closest("[data-src]");
+    if (src) { if (st.tgt) return assign(st.tgt, `{{${src.dataset.src}}}`, { next: true }); st.src = st.src === src.dataset.src ? null : src.dataset.src; return rerender(); }
+    if (row && !ev.target.closest("input, select, button")) {
+      if (st.src) return assign(row.dataset.tgt, `{{${st.src}}}`);
+      st.tgt = st.tgt === row.dataset.tgt ? null : row.dataset.tgt; return rerender();
+    }
+  };
+  $$("[data-fixed]", host).forEach((inp) => { inp.onchange = () => { const t = leaves.find((x) => x.path === inp.closest("[data-tgt]").dataset.tgt); assign(t.path, inp.value === "" ? undefined : fixedValue(t, inp.value)); }; });
+  $$("details[data-g]", host).forEach((d) => (d.ontoggle = () => { st.closed[d.dataset.g] = !d.open; if (wide) drawMapLines(host); }));
+  const filter = $("[data-filter]", host);
+  const applyFilter = () => { const q = filter.value.trim().toLowerCase(); st.filter = filter.value; $$(".mp-src", host).forEach((b) => (b.style.display = !q || b.dataset.src.toLowerCase().includes(q) ? "" : "none")); if (wide) drawMapLines(host); };
+  filter.oninput = applyFilter; if (st.filter) applyFilter();
+
+  // Drag and drop. The payload is the {{template}} itself, so a field can also be dropped into any text box.
+  host.ondragstart = (ev) => { const s = ev.target.closest?.("[data-src]"); if (!s) return; ev.dataTransfer.setData("text/plain", `{{${s.dataset.src}}}`); ev.dataTransfer.effectAllowed = "copy"; $(".mp", host).classList.add("dragging"); };
+  host.ondragend = () => { $(".mp", host)?.classList.remove("dragging"); $$(".mp-row.over", host).forEach((r) => r.classList.remove("over")); };
+  $$(".mp-row", host).forEach((row) => {
+    row.ondragover = (ev) => { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; row.classList.add("over"); };
+    row.ondragleave = () => row.classList.remove("over");
+    row.ondrop = (ev) => { ev.preventDefault(); const v = ev.dataTransfer.getData("text/plain"); if (ONLY_VAR.test(v)) assign(row.dataset.tgt, v); };
+  });
+  if (wide) {
+    requestAnimationFrame(() => drawMapLines(host));
+    $$(".mp-col", host).forEach((col) => (col.onscroll = () => drawMapLines(host)));
+    window.onresize = () => { if (host.isConnected) drawMapLines(host); };
+  }
+}
+/** Wide view: a line from each mapped field to its target. */
+function drawMapLines(host) {
+  const box = $(".mp", host), svg = $(".mp-lines", host); if (!box || !svg) return;
+  const b0 = box.getBoundingClientRect(), tray = $(".mp-tray", host).getBoundingClientRect(), tcol = $(".mp-targets", host).getBoundingClientRect();
+  const clampY = (y, r) => Math.min(Math.max(y, r.top + 8), r.bottom - 8);
+  svg.innerHTML = $$(".mp-row[data-from]", host).map((row) => {
+    let s = $(`.mp-src[data-src="${CSS.escape(row.dataset.from)}"]`, host);
+    if (s && !s.offsetParent) s = s.closest("details")?.querySelector("summary");
+    if (!s) return "";
+    const a = s.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.bottom < tcol.top || r.top > tcol.bottom) return "";
+    const x1 = Math.min(a.right, tray.right) - b0.left, y1 = clampY(a.top + a.height / 2, tray) - b0.top;
+    const x2 = r.left - b0.left, y2 = clampY(r.top + 15, tcol) - b0.top, mx = (x1 + x2) / 2;
+    return `<path class="${row.hasAttribute("data-warn") ? "warn" : ""}" d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}"/><circle cx="${x2}" cy="${y2}" r="2.6"/>`;
+  }).join("");
+}
+/** Where each field of a trigger's event is used downstream. */
+function triggerUses(n) {
+  const uses = new Map();
+  for (const m of wf.nodes) {
+    if (m.id === n.id || !upstreamTriggers(m.id).some((t) => t.id === n.id)) continue;
+    const walk = (v, at) => {
+      if (typeof v === "string") { for (const mm of v.matchAll(TPL)) if (mm[1].startsWith("trigger.")) { if (!uses.has(mm[1])) uses.set(mm[1], []); uses.get(mm[1]).push({ node: m, at: at.replace(/^(set|body|mapping)\./, "") }); } }
+      else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, Array.isArray(v) ? at : at ? at + "." + k : k);
+    };
+    walk(m.config, "");
+  }
+  return uses;
+}
+function renderTriggerFields(n, body) {
+  const c = n.config, fields = fieldsFrom(c.schema, c.sample, "trigger"), uses = triggerUses(n);
+  body.innerHTML = `<div class="note">Built from this trigger's JSON Schema and the event it received. Paste a new event under <b>Sample event</b> and any new fields appear here and in every <b>Map fields</b> tab downstream.</div>
+    <div class="mp-col">${fields.map((f) => f.group ? `<div class="mp-group" style="--d:${f.depth}">${esc(f.name)}</div>` : `<div class="mp-row static" style="--d:${f.depth}">
+      <div class="mp-tname"><span class="mono">${esc(f.name)}</span><span class="mp-type">${esc(f.type)}${f.format ? " · " + esc(f.format) : ""}</span>${f.required ? `<span class="mp-req">required</span>` : ""}</div>
+      <div class="mp-slot"><span class="mp-val">${esc(showVal(f.sample))}</span></div>
+      ${(uses.get(f.path) || []).length ? `<div class="chips">${uses.get(f.path).map((u) => `<button class="chip" data-goto="${esc(u.node.id)}">→ ${esc(u.node.name)}${u.at ? " · " + esc(u.at) : ""}</button>`).join("")}</div>` : `<div class="muted" style="font-size:11.5px">Not mapped anywhere yet</div>`}</div>`).join("") || `<p class="muted">No event yet. Paste one under Sample event.</p>`}</div>`;
+  $$("[data-goto]", body).forEach((b) => (b.onclick = () => { const m = node(b.dataset.goto); if (mapSpec(m)) tab[m.id] = "map"; select({ kind: "node", id: m.id }); centerOn(m); }));
+}
+
 function previewCtx(n) {
   const trig = upstreamTriggers(n.id)[0];
   const stage = trig?.config.testStage || "CALL_BOOKED";
@@ -1578,7 +1918,8 @@ $("#fileInput").onchange = async (ev) => {
 };
 
 function openModal(html) { $("#modal").innerHTML = html; $("#modalBg").classList.add("open"); }
-function closeModal() { $("#modalBg").classList.remove("open"); }
+let modalOnClose = null;
+function closeModal() { $("#modalBg").classList.remove("open"); const f = modalOnClose; modalOnClose = null; f?.(); }
 $("#modalBg").onclick = (ev) => { if (ev.target.id === "modalBg") closeModal(); };
 let toastT; function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
 
