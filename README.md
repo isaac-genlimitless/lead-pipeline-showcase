@@ -1,5 +1,7 @@
 # Lead Pipeline Showcase
 
+[![CI](https://github.com/isaac-genlimitless/lead-pipeline-showcase/actions/workflows/ci.yml/badge.svg)](https://github.com/isaac-genlimitless/lead-pipeline-showcase/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A multi-agent sales pipeline that takes a lead from a cold social DM to a paying customer
 with a customized account. It connects seven platforms, and every connection is a webhook:
 
@@ -117,3 +119,7 @@ docs/CONTRACTS.md   the interfaces the modules build against
 ```
 
 Configuration is all environment variables; see [`.env.example`](apps/pipeline/.env.example).
+
+## License
+
+[MIT](LICENSE)
