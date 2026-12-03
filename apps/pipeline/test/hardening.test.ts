@@ -248,3 +248,50 @@ test("a database saved before call_uri and call_booked_at existed gets them on o
     resetDb();
   }
 });
+
+test("a second payment event for the same customer does not cancel or start again", async () => {
+  const id = await captured();
+  await postWebhook("stripe", withLead("stripe-checkout-completed.json", id));
+  await postWebhook("stripe", withLead("stripe-checkout-completed.json", id, (o) => {
+    o.id = "evt_second"; o.type = "checkout.session.async_payment_succeeded";
+  }));
+  const events = outbox("crm").map((o) => o.event);
+  assert.equal(events.filter((e) => e === "sequence.cancel").length, 1);
+  assert.equal(events.filter((e) => e === "sequence.start").length, 1);
+  assert.equal(emails("welcome-start-onboarding").length, 1);
+});
+
+test("if the CRM rejects the cancel, nothing onboarding goes out and Stripe's retry finishes the job", async () => {
+  const id = await captured();
+  const body = withLead("stripe-checkout-completed.json", id);
+  const realFetch = globalThis.fetch;
+  let crmDown = true;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    const event = JSON.parse(String(init.body)).event;
+    return new Response(null, { status: crmDown && event === "sequence.cancel" ? 503 : 200 });
+  }) as typeof fetch;
+  const saved = { ...env };
+  env.MODE = "live";
+  env.CRM_WEBHOOK_URL = "http://crm.test/hook";
+  env.SMS_WEBHOOK_URL = "http://sms.test/hook";
+  try {
+    const first = await postWebhook("stripe", body);
+    assert.equal(first.status, 500, "a failed cancel fails the webhook so Stripe retries");
+    assert.equal(leads.findById(id)!.stage, "CUSTOMER");
+    assert.equal(outbox("crm").filter((o) => o.event === "sequence.start").length, 0);
+    assert.equal(emails("welcome-start-onboarding").length, 0);
+    assert.equal(outbox("sms").length, 0);
+
+    crmDown = false;
+    const retry = await postWebhook("stripe", body);
+    assert.equal(retry.status, 200);
+    const events = outbox("crm").map((o) => o.event);
+    assert.equal(events.filter((e) => e === "sequence.cancel").length, 2, "tried, then succeeded");
+    assert.equal(events.filter((e) => e === "sequence.start").length, 1);
+    assert.equal(emails("welcome-start-onboarding").length, 1);
+    assert.equal(outbox("sms").length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    Object.assign(env, saved);
+  }
+});

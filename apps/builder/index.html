@@ -325,7 +325,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const uid = () => "n_" + Math.random().toString(36).slice(2, 8);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const pretty = (x) => JSON.stringify(x, null, 2);
-const STORE = "lead-pipeline-builder:v1";
+const STORE = "lead-pipeline-builder:v2"; // v2: payment cancels the sales sequences in the CRM
 const NODE_W = 230, HEAD_H = 66, ROW_H = 26, GRID = 10;
 
 /* ---------------- Component catalogue ---------------- */
@@ -373,8 +373,10 @@ S.intake = { type: "object", required: ["business_name", "niche", "offer", "idea
   business_name: { type: "string", minLength: 1 }, niche: { type: "string", minLength: 1 }, offer: { type: "string", minLength: 1 },
   ideal_customer: { type: "string", minLength: 1 }, monthly_lead_goal: { type: "integer", minimum: 0 },
   brand_tone: { enum: ["friendly", "premium", "direct", "playful"] }, must_avoid: { type: "array", items: { type: "string" } } } };
-S.crmEnvelope = { type: "object", required: ["event", "data", "sent_at"], properties: { event: { enum: ["contact.upsert", "conversation.log", "pipeline.stage", "email.send"] }, data: { type: "object", required: ["external_id"] }, sent_at: { type: "string", format: "date-time" } } };
+S.crmEnvelope = { type: "object", required: ["event", "data", "sent_at"], properties: { event: { enum: ["contact.upsert", "conversation.log", "pipeline.stage", "email.send", "sequence.cancel", "sequence.start"] }, data: { type: "object", required: ["external_id"] }, sent_at: { type: "string", format: "date-time" } } };
 S.email = { type: "object", required: ["event", "data"], properties: { event: { const: "email.send" }, data: { type: "object", required: ["external_id", "to", "template"], properties: { to: { type: "string", format: "email" }, template: { type: "string", minLength: 1 } } } } };
+S.seqCancel = { type: "object", required: ["event", "data"], properties: { event: { const: "sequence.cancel" }, data: { type: "object", required: ["external_id", "channels", "sequences"], properties: { channels: { type: "array", minItems: 1, items: { enum: ["email", "sms"] } }, sequences: { anyOf: [{ const: "all" }, { type: "array", items: { type: "string" } }] }, reason: { type: "string" } } } } };
+S.seqStart = { type: "object", required: ["event", "data"], properties: { event: { const: "sequence.start" }, data: { type: "object", required: ["external_id", "sequence"], properties: { sequence: { type: "string", minLength: 1 }, channels: { type: "array", items: { enum: ["email", "sms"] } }, vars: { type: "object" } } } } };
 S.sms = { type: "object", required: ["to", "body", "template"], properties: { to: { type: "string", pattern: "^\\+?[0-9]{10,15}$" }, body: { type: "string", maxLength: 320 }, template: { type: "string" } } };
 
 const SAMPLES = {
@@ -422,6 +424,8 @@ const PRESETS = [
 
   { id: "crm_upsert", type: "action.http", name: "CRM · upsert contact", desc: "Create or update the contact", cfg: () => http({ body: crmBody("contact.upsert", { first_name: "{{lead.first_name}}", email: "{{lead.email}}", phone: "{{lead.phone}}", stage: "{{lead.stage}}", source: "{{lead.platform}}" }), schema: clone(S.crmEnvelope) }) },
   { id: "crm_email", type: "action.http", name: "CRM · send email", desc: "Template email through the CRM", cfg: () => http({ body: emailBody("template-name"), schema: clone(S.email), once: true, runIf: "{{lead.email}} exists" }) },
+  { id: "crm_cancel", type: "action.http", name: "CRM · cancel sequences", desc: "Stop queued emails and texts", cfg: () => http({ body: crmBody("sequence.cancel", { channels: ["email", "sms"], sequences: "all", reason: "payment {{trigger.id}}" }), schema: clone(S.seqCancel), once: true }) },
+  { id: "crm_sequence", type: "action.http", name: "CRM · start sequence", desc: "Enrol the contact in a sequence", cfg: () => http({ body: crmBody("sequence.start", { sequence: "onboarding", channels: ["email", "sms"], to: "{{lead.email}}", phone: "{{lead.phone}}", vars: { first_name: "{{lead.first_name}}" } }), schema: clone(S.seqStart), once: true }) },
   { id: "crm_log", type: "action.http", name: "CRM · log conversation", desc: "Append messages to the contact", cfg: () => http({ body: crmBody("conversation.log", { inbound: "{{trigger.text}}", outbound: null }), schema: clone(S.crmEnvelope) }) },
   { id: "sms", type: "action.http", name: "SMS", desc: "Text through the SMS provider", cfg: () => http({ target: "sms", urlEnv: "SMS_WEBHOOK_URL", body: { to: "{{lead.phone}}", body: "Hi {{lead.first_name}}, …", external_id: "{{lead.id}}", template: "custom" }, schema: clone(S.sms), once: true, runIf: "{{lead.phone}} exists && {{lead.sms_opt_out}} != true" }) },
   { id: "dm", type: "action.http", name: "AOP · send DM", desc: "Reply on the social platform", cfg: () => http({ target: "aop", urlEnv: "AOP_WEBHOOK_URL", body: { action: "send_message", conversation_id: "{{lead.conversation_id}}", platform: "{{lead.platform}}", text: "…" } }) },
@@ -499,8 +503,10 @@ function defaultWorkflow() {
   N("paid_only", "filter", 1, 930, "Paid checkouts only", { when: '{{trigger.data.object.payment_status}} == "paid"' });
   N("lead_stripe", "lead", 2, 930, "Match payment to lead", { mode: "find", matchBy: "id", value: "{{trigger.data.object.client_reference_id}}", set: { email: "{{trigger.data.object.customer_details.email}}", phone: "{{trigger.data.object.customer_details.phone}}", amount_paid: "{{trigger.data.object.amount_total}}", customer_at: "{{now}}" } });
   N("stage_customer", "stage", 3, 930, "Stage → Customer", { to: "CUSTOMER" });
-  N("email_welcome", "crm_email", 4, 930, "Email · start onboarding", { body: emailBody("welcome-start-onboarding", { onboarding_url: "{{env.PUBLIC_URL}}/onboard/{{lead.id}}" }) });
-  N("sms_welcome", "sms", 4, 1020, "SMS · welcome", { body: { to: "{{lead.phone}}", body: "Welcome aboard, {{lead.first_name}}! Check your email for your setup link. Reply STOP to opt out.", external_id: "{{lead.id}}", template: "welcome" } });
+  N("cancel_sales", "crm_cancel", 4, 930, "CRM · cancel sales emails + SMS");
+  N("start_onboarding", "crm_sequence", 5, 930, "CRM · start onboarding sequence", { body: crmBody("sequence.start", { sequence: "onboarding", channels: ["email", "sms"], to: "{{lead.email}}", phone: "{{lead.phone}}", vars: { first_name: "{{lead.first_name}}", onboarding_url: "{{env.PUBLIC_URL}}/onboard/{{lead.id}}" } }) });
+  N("email_welcome", "crm_email", 6, 930, "Email · start onboarding", { body: emailBody("welcome-start-onboarding", { onboarding_url: "{{env.PUBLIC_URL}}/onboard/{{lead.id}}" }) });
+  N("sms_welcome", "sms", 6, 1020, "SMS · welcome", { body: { to: "{{lead.phone}}", body: "Welcome aboard, {{lead.first_name}}! Check your email for your setup link. Reply STOP to opt out.", external_id: "{{lead.id}}", template: "welcome" } });
 
   // Lane 5: onboarding
   N("onb", "onboarding", 0, 1140, "Onboarding chat");
@@ -516,7 +522,7 @@ function defaultWorkflow() {
   E("cal", "lead_cal"); E("lead_cal", "route_cal"); E("route_cal", "stage_booked", 0); E("route_cal", "email_rebook", 1); E("stage_booked", "email_booked");
   E("tick", "route_seq"); E("route_seq", "wait_24", 0); E("wait_24", "email_24"); E("email_24", "wait_1"); E("wait_1", "email_1"); E("wait_1", "sms_1");
   E("email_1", "wait_done"); E("wait_done", "stage_done"); E("stage_done", "email_fu"); E("route_seq", "email_fu", 1); E("route_seq", "wait_2d", 2); E("wait_2d", "email_checkin");
-  E("stripe", "paid_only"); E("paid_only", "lead_stripe"); E("lead_stripe", "stage_customer"); E("stage_customer", "email_welcome"); E("stage_customer", "sms_welcome");
+  E("stripe", "paid_only"); E("paid_only", "lead_stripe"); E("lead_stripe", "stage_customer"); E("stage_customer", "cancel_sales"); E("cancel_sales", "start_onboarding"); E("start_onboarding", "email_welcome"); E("start_onboarding", "sms_welcome");
   E("onb", "lead_onb"); E("lead_onb", "intake"); E("intake", "builder"); E("builder", "stage_onb"); E("stage_onb", "crm_profile");
 
   return {

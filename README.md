@@ -8,7 +8,7 @@ with a customized account. It connects seven platforms, and every connection is 
 | Platform | Direction | What it does here |
 |---|---|---|
 | Outreach platform (Facebook, Instagram, LinkedIn) | in + out | Sends openers, reports replies, sends the AI's answers |
-| CRM | out | Contact record, conversation log, pipeline stage, email sending |
+| CRM | out | Contact record, conversation log, pipeline stage, email sending, cancelling and starting sequences |
 | Email (via the CRM) | out | Booking confirmation, reminders, 4-day follow-up, welcome |
 | SMS | out | 1-hour call reminder, welcome text |
 | Calendly | in | Booked and cancelled calls |
@@ -47,7 +47,7 @@ Requires Node 22.13+.
 cd apps/pipeline
 npm ci
 npm run demo      # replays one lead's whole journey and prints every event
-npm test          # 87 tests, including the full journey end to end
+npm test          # 90 tests, including the full journey end to end
 ```
 
 The demo output, trimmed:
@@ -56,6 +56,9 @@ The demo output, trimmed:
 9. They buy (Stripe test mode)
   Dec 5, 14:20  in    stripe     Stripe checkout completed dana@coastalfit.co
   Dec 5, 14:20  state core       stage CALL_DONE → CUSTOMER
+  Dec 5, 14:20  out   crm        CRM pipeline.stage CUSTOMER
+  Dec 5, 14:20  out   crm        CRM sequence.cancel: all queued email + SMS
+  Dec 5, 14:20  out   crm        CRM sequence.start onboarding
   Dec 5, 14:20  out   crm        CRM email.send welcome-start-onboarding
   Dec 5, 14:20  out   sms        SMS welcome → +15125550142
 

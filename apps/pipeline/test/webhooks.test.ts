@@ -205,6 +205,23 @@ test("Stripe: a purchase makes the lead a customer, welcomes them by email and S
   assert.equal(texts[0].template, "welcome");
 });
 
+test("Stripe: a purchase tells the CRM to cancel every queued email and SMS, then starts onboarding", async () => {
+  const lead = await capturedLead();
+  await postWebhook("stripe", withLead("stripe-checkout-completed.json", lead.id));
+
+  const events = outbox("crm").map((o) => o.event);
+  const cancel = events.indexOf("sequence.cancel"), start = events.indexOf("sequence.start");
+  assert.ok(cancel >= 0 && start > cancel, `cancel before start: ${events.join(", ")}`);
+  assert.ok(start < events.indexOf("email.send"), "the welcome email goes out after the switch");
+  const [c] = outbox("crm").filter((o) => o.event === "sequence.cancel");
+  assert.deepEqual(c.data.channels, ["email", "sms"]);
+  assert.equal(c.data.sequences, "all");
+  assert.equal(c.data.external_id, lead.id);
+  const [s] = outbox("crm").filter((o) => o.event === "sequence.start");
+  assert.equal(s.data.sequence, "onboarding");
+  assert.match(s.data.vars.onboarding_url, new RegExp(`/onboard/${lead.id}\\.`));
+});
+
 test("Stripe: checkout fills in contact details the DMs never captured", async () => {
   const lead = await openedLead();
   await advance(lead.id, "REPLIED");
