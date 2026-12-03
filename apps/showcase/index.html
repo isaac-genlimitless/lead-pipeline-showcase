@@ -47,6 +47,8 @@ header p { margin: 0; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { width: 12px; height: 12px; border-radius: 3px; border: 2px solid currentColor; }
 .sw.in { color: var(--in); } .sw.out { color: var(--out); } .sw.ai { color: var(--ai); } .sw.red { color: var(--redact); background: repeating-linear-gradient(45deg, var(--redact) 0 2px, transparent 2px 4px); }
+.builder-link { font: 600 13px var(--f-body); color: var(--bg); background: var(--ink); border-radius: 8px; padding: 7px 14px; text-decoration: none; }
+.builder-link:hover { opacity: .9; }
 .mode { font: 500 12px var(--f-mono); color: var(--in); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; background: var(--surface); }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -161,6 +163,7 @@ footer a { color: var(--ink); }
         <span><i class="sw red"></i>Redacted</span>
       </div>
       <span class="mode">● showcase mode: connections post to recorded fixtures, no live sends or charges</span>
+      <a class="builder-link" id="builderLink" href="../builder/index.html">Open the pipeline builder →</a>
     </div>
   </header>
 
@@ -212,7 +215,7 @@ footer a { color: var(--ink); }
       <div class="tab-body" id="p-body"></div>
     </aside>
   </div>
-  <footer>Source: <a href="https://github.com/isaac-genlimitless/lead-pipeline-showcase">github.com/isaac-genlimitless/lead-pipeline-showcase</a>. Repo layout: <code>apps/pipeline</code> (webhook server, connectors, AI schemas, lead state, jobs) and <code>apps/showcase</code> (this page, served from GitHub Pages). Account-builder internals are redacted.</footer>
+  <footer>Source: <a href="https://github.com/isaac-genlimitless/lead-pipeline-showcase">github.com/isaac-genlimitless/lead-pipeline-showcase</a>. Repo layout: <code>apps/pipeline</code> (webhook server, connectors, AI schemas, lead state, jobs), <code>apps/showcase</code> (this page, served from GitHub Pages) and <code>apps/builder</code> (the pipeline builder). Account-builder internals are redacted.</footer>
 </div>
 
 <!-- ============ code snippets (plain text, highlighted at runtime) ============ -->
@@ -639,6 +642,7 @@ export async function provision(leadId: string, profile: IntakeProfile): Promise
 }
 </script>
 
+<script>if (!/\/apps\/showcase\//.test(location.pathname)) document.getElementById("builderLink").href = "builder/";</script>
 <script>
 const NODES = {
   aop:      { x: 30,  y: 70,  w: 170, h: 66, kind: "in",  tag: "IN + OUT · WEBHOOK", title: "Outreach Platform", sub: "Facebook · Instagram · LinkedIn", code: "code-aop",

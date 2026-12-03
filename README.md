@@ -19,6 +19,9 @@ and decides what happens next. The AI never calls a platform itself.
 **[Open the interactive showcase →](https://isaac-genlimitless.github.io/lead-pipeline-showcase/)** Click any connection to see what it does,
 its webhook payload and the code behind it, or play one lead's journey end to end.
 
+**[Open the pipeline builder →](https://isaac-genlimitless.github.io/lead-pipeline-showcase/apps/builder/)** The same pipeline as an editable
+workflow: add and remove blocks, edit webhooks, JSON Schemas, prompts and routing, then test-run it.
+
 ```mermaid
 flowchart LR
   AOP[Outreach platform] <-->|replies / sends| Core
@@ -113,6 +116,7 @@ apps/pipeline/
   fixtures/         recorded webhook payloads for one lead
   scripts/          the replayable story and `npm run demo`
 apps/showcase/      the interactive page (static, GitHub Pages)
+apps/builder/       the pipeline builder (static, GitHub Pages)
 docs/CONTRACTS.md   the interfaces the modules build against
 ```
 
