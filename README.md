@@ -33,8 +33,9 @@ flowchart LR
   Stripe -->|checkout.session.completed| Core
   Chat[Onboarding chat] -->|transcript| Core
   AI[AI agents] <-->|ReplyDraft / IntakeProfile| Core
-  Core[Pipeline core<br/>lead stages + jobs] --> CRM
+  Core[Pipeline core<br/>lead stages] -->|send now / schedule / cancel| CRM
   CRM --> Email
+  CRM -->|scheduled texts| SMS
   Core --> SMS
   Core --> Builder[Account builder<br/><i>redacted</i>]
 ```
@@ -47,25 +48,32 @@ Requires Node 22.13+.
 cd apps/pipeline
 npm ci
 npm run demo      # replays one lead's whole journey and prints every event
-npm test          # 90 tests, including the full journey end to end
+npm test          # 88 tests, including the full journey end to end
 ```
 
 The demo output, trimmed:
 
 ```
-9. They buy (Stripe test mode)
+4. Call booked on Calendly
+  Dec 1, 18:12  in    calendly   Calendly invitee.created dana@coastalfit.co
+  Dec 1, 18:12  state core       stage CONTACT_CAPTURED → CALL_BOOKED
+  Dec 1, 18:12  out   crm        CRM pipeline.stage CALL_BOOKED
+  Dec 1, 18:12  out   crm        CRM email.send booking-confirmed
+  Dec 1, 18:12  out   crm        CRM sequence.start call-reminders: reminder-24h, reminder-1h, sms reminder-1h
+  Dec 1, 18:12  out   crm        CRM sequence.start post-call: post-call-day-1, post-call-day-2, post-call-day-3, post-call-day-4
+
+5. They buy (Stripe test mode)
   Dec 5, 14:20  in    stripe     Stripe checkout completed dana@coastalfit.co
-  Dec 5, 14:20  state core       stage CALL_DONE → CUSTOMER
+  Dec 5, 14:20  state core       stage CALL_BOOKED → CUSTOMER
   Dec 5, 14:20  out   crm        CRM pipeline.stage CUSTOMER
-  Dec 5, 14:20  out   crm        CRM sequence.cancel: all queued email + SMS
-  Dec 5, 14:20  out   crm        CRM sequence.start onboarding
+  Dec 5, 14:20  out   crm        CRM sequence.cancel all (email + sms): payment evt_1QdXyZ2eZvKYlo2C0aBcDeFg
+  Dec 5, 14:20  out   crm        CRM sequence.start onboarding: welcome-check-in
   Dec 5, 14:20  out   crm        CRM email.send welcome-start-onboarding
   Dec 5, 14:20  out   sms        SMS welcome → +15125550142
-
-10. Follow-up day 3 would be due
 ```
 
-Step 10 prints nothing: follow-up day 3 was due, but the lead is a customer now.
+Every step is a webhook. Nothing in the pipeline runs on a timer: the booking hands the CRM the
+reminders and follow-ups with their send times, and the payment cancels whatever is left.
 
 To watch it on the showcase page, run `npm run demo -- --serve` and open
 `apps/showcase/index.html?api=http://localhost:8787`.
@@ -75,18 +83,20 @@ To watch it on the showcase page, run `npm run demo -- --serve` and open
 1. The outreach platform sends a cold DM and reports it (`message.sent`), which creates the lead.
 2. The prospect replies. The reply setter agent writes the next message (`ReplyDraft`), the pipeline sends it back through the outreach platform and logs both sides in the CRM.
 3. When the prospect shares an email or phone, the agent pulls it out, the CRM contact is created, and a Calendly link goes out.
-4. Calendly reports the booking. Confirmation email now; 24-hour and 1-hour reminders (email and SMS) later.
-5. 45 minutes after the call it's marked done, and one follow-up email goes out per day for up to 4 days.
-6. Stripe reports the purchase. The lead becomes a customer, which stops the follow-ups, and the welcome email and text go out with a private onboarding link.
-7. The onboarding chat interviews the customer about their business. The intake agent turns the transcript into an `IntakeProfile`, the CRM is updated, and the account builder takes over.
+4. Calendly reports the booking. The confirmation email goes out, and the CRM gets two sequences with exact send times: the 24-hour and 1-hour reminders (email and SMS), and one follow-up a day for 4 days starting 45 minutes after the call. A cancellation or reschedule cancels them.
+5. Stripe reports the purchase. The CRM cancels everything still scheduled and starts the onboarding sequence; the welcome email and text go out with a private onboarding link.
+6. The onboarding chat interviews the customer about their business. The intake agent turns the transcript into an `IntakeProfile`, the CRM is updated, and the account builder takes over.
 
 ## How it's built
 
 - **Forward-only lead stages** ([`stages.ts`](apps/pipeline/src/core/stages.ts)):
-  `OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CALL_DONE → CUSTOMER → ONBOARDED`.
-  Every webhook moves a lead forward through one function, and nothing moves it back. The timed
-  emails key on the stage, so a late or repeated webhook can't restart a sequence, and a paying
-  customer can't get a sales email.
+  `OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CUSTOMER → ONBOARDED`.
+  Every webhook moves a lead forward through one function, and nothing moves it back, so a late
+  or repeated webhook can't restart a sequence.
+- **Trigger-based, no polling** ([`sequences.ts`](apps/pipeline/src/core/sequences.ts)). Every action
+  starts with a webhook. A message that is due later is scheduled in the CRM by the webhook that
+  makes it due, with its exact send time (`sequence.start`), and a later webhook cancels what no
+  longer applies (`sequence.cancel`): a reschedule, a cancellation, a payment.
 - **Every inbound webhook is verified and idempotent.** Signatures are checked against the raw
   bytes before parsing (HMAC for the outreach platform and onboarding; Stripe's and Calendly's
   timestamped `t=…,v1=…` scheme). Each event id is recorded, so provider retries are no-ops.
@@ -114,11 +124,10 @@ of this repo.
 
 ```
 apps/pipeline/
-  src/core/         lead store, stages, the one function that changes a stage
+  src/core/         lead store, stages, the one function that changes a stage, sequence timing
   src/webhooks/     outreach platform, Calendly, Stripe, onboarding (inbound)
   src/connectors/   CRM, outreach platform, SMS (outbound, signed)
   src/ai/           schemas, agents, prompts, showcase stand-ins
-  src/jobs/         reminders, follow-ups, check-in
   src/onboarding/   onboarding chat page, completion, welcome page
   fixtures/         recorded webhook payloads for one lead
   scripts/          the replayable story and `npm run demo`

@@ -8,7 +8,6 @@ import { resetAi } from "../src/ai";
 import { advance } from "../src/core/leadMachine";
 import { leads } from "../src/core/leads";
 import { outbox } from "../src/lib/outbound";
-import { tick } from "../src/jobs/sequences";
 import { hmac } from "../src/lib/sign";
 import { DAY, HOUR, setClock } from "../src/lib/clock";
 import { getDb } from "../src/db";
@@ -31,28 +30,25 @@ async function captured() {
   return lead.id;
 }
 
-test("a cancelled call gets no reminders and is never marked done", async () => {
+test("an email the CRM rejects fails the webhook, so the provider's retry sends it", async () => {
   const id = await captured();
-  await postWebhook("calendly", withLead("calendly-invitee-created.json", id));
-  await postWebhook("calendly", withLead("calendly-invitee-canceled.json", id));
-  setClock(new Date(Date.parse("2026-12-03T17:00:00Z") - HOUR)); await tick();
-  setClock(new Date(Date.parse("2026-12-03T17:00:00Z") + HOUR)); await tick();
-  assert.equal(emails("reminder-1h").length, 0, "reminder for a cancelled call");
-  assert.notEqual(leads.findById(id)!.stage, "CALL_DONE", "cancelled call marked done");
-  assert.equal(emails("post-call-day-1").length, 0, "post-call follow-up for a call that never happened");
-});
-
-test("a rescheduled call moves the reminders to the new time", async () => {
-  const id = await captured();
-  await postWebhook("calendly", withLead("calendly-invitee-created.json", id));
-  await postWebhook("calendly", withLead("calendly-invitee-canceled.json", id));
-  await postWebhook("calendly", withLead("calendly-invitee-created.json", id, (o) => {
-    o.payload.uri = "https://api.calendly.com/scheduled_events/NEW/invitees/NEW";
-    o.payload.scheduled_event.start_time = "2026-12-08T17:00:00Z";
-  }));
-  assert.equal(leads.findById(id)!.call_at, "2026-12-08T17:00:00Z");
-  setClock(new Date(Date.parse("2026-12-08T17:00:00Z") - HOUR)); await tick();
-  assert.equal(emails("reminder-1h").length, 1);
+  const body = withLead("calendly-invitee-created.json", id);
+  const realFetch = globalThis.fetch, saved = { ...env };
+  let down = true;
+  globalThis.fetch = (async (_u: string, init: RequestInit) =>
+    new Response(null, { status: down && JSON.parse(String(init.body)).event === "email.send" ? 503 : 200 })) as typeof fetch;
+  Object.assign(env, { MODE: "live", CRM_WEBHOOK_URL: "http://crm.test/hook" });
+  try {
+    assert.equal((await postWebhook("calendly", body)).status, 500);
+    const rows = getDb().prepare("SELECT template FROM sends WHERE lead_id = ? AND channel = 'email'").all(id);
+    assert.equal(rows.length, 0, `marked sent despite failure: ${JSON.stringify(rows)}`);
+    down = false;
+    assert.equal((await postWebhook("calendly", body)).status, 200);
+  } finally {
+    globalThis.fetch = realFetch;
+    Object.assign(env, saved);
+  }
+  assert.equal(emails("booking-confirmed").filter((o) => o.data).length, 2, "tried, then accepted");
 });
 
 test("a cancellation after paying does not send a rebook link", async () => {
@@ -108,19 +104,6 @@ test("a huge body is refused before it is read into memory", async () => {
   const raw = "x".repeat(5_000_000);
   const res = await app.request("/webhooks/aop", { method: "POST", headers: { "x-aop-signature": hmac(raw, env.AOP_SECRET) }, body: raw });
   assert.equal(res.status, 413);
-});
-
-test("an email the CRM rejected is retried by the next tick", async () => {
-  env.MODE = "live";
-  env.CRM_WEBHOOK_URL = "http://127.0.0.1:9/unreachable";
-  const id = await captured();
-  const call = new Date(Date.parse("2026-12-01T15:00:00Z") + 3 * DAY).toISOString();
-  await advance(id, "CALL_BOOKED", { call_at: call });
-  setClock(new Date(Date.parse(call) - HOUR));
-  await tick();
-  const rows = getDb().prepare("SELECT template FROM sends WHERE lead_id = ? AND channel = 'email'").all(id);
-  env.CRM_WEBHOOK_URL = "";
-  assert.equal(rows.length, 0, `marked sent despite failure: ${JSON.stringify(rows)}`);
 });
 
 test("a blank Calendly name does not store an empty first name", async () => {
@@ -205,25 +188,6 @@ test("a booking with a call time that isn't a date is rejected, not stored", asy
     o.payload.scheduled_event.start_time = "2026-12-03T17:00:00.000000Z";
   }));
   assert.equal(ok.status, 200);
-});
-
-test("a reschedule to a time less than 24h away gets no 24h reminder", async () => {
-  const id = await captured();
-  await postWebhook("calendly", withLead("calendly-invitee-created.json", id, (o) => {
-    o.payload.scheduled_event.start_time = "2026-12-05T15:00:00Z";
-  }));
-  setClock("2026-12-04T20:00:00Z");
-  await postWebhook("calendly", withLead("calendly-invitee-canceled.json", id, (o) => { o.payload.rescheduled = true; }));
-  await postWebhook("calendly", withLead("calendly-invitee-created.json", id, (o) => {
-    o.payload.uri = "https://api.calendly.com/scheduled_events/NEW/invitees/NEW";
-    o.payload.scheduled_event.start_time = "2026-12-05T10:00:00Z"; // 14h away
-  }));
-  await tick();
-  assert.equal(emails("booking-confirmed").length, 2);
-  assert.equal(emails("reminder-24h").length, 0);
-  setClock("2026-12-05T09:10:00Z");
-  await tick();
-  assert.equal(emails("reminder-1h").length, 1);
 });
 
 test("a database saved before call_uri and call_booked_at existed gets them on open", async () => {

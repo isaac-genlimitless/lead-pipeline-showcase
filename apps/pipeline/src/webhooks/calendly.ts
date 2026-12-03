@@ -1,13 +1,16 @@
 // Inbound webhook from Calendly: a prospect booked, cancelled or rescheduled the sales call.
-// Calendly reports a reschedule as a cancellation of the old invitee plus a new booking,
-// in either order, so each booking is tracked by its invitee uri (lead.call_uri).
+// A booking schedules everything that call needs, right then: the confirmation goes out, and the
+// CRM gets the reminder and follow-up sequences with their send times. A cancellation or
+// reschedule cancels them. Calendly reports a reschedule as a cancellation of the old invitee
+// plus a new booking, in either order, so each booking is tracked by its invitee uri (lead.call_uri).
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { env } from "../config";
 import { crm, forgetSends } from "../connectors/crm";
 import { advance } from "../core/leadMachine";
 import { firstNameOf, leads, type Lead } from "../core/leads";
-import { nowIso } from "../lib/clock";
+import { CALL_SEQUENCES, callReminders, postCall } from "../core/sequences";
+import { now, nowIso } from "../lib/clock";
 import { emit } from "../lib/events";
 import { verifyTimestamped } from "../lib/sign";
 import { once, readSigned } from "../lib/webhook";
@@ -27,11 +30,12 @@ const Body = z.object({
 });
 type Event = z.infer<typeof Body>;
 
-/** Everything that belongs to one booking. Cleared on cancel so the next booking gets its own. */
-const PER_BOOKING = ["booking-confirmed", "reminder-24h", "reminder-1h"] as const;
-
 const verify = (raw: string, c: Context) =>
   verifyTimestamped(raw, c.req.header("calendly-webhook-signature"), env.CALENDLY_SIGNING_KEY);
+
+/** Stop the reminders and follow-ups of one booking. Keyed by its uri, so it happens once. */
+const cancelCall = (lead: Lead, uri: string, reason: string) =>
+  crm.cancelSequences(lead, { sequences: CALL_SEQUENCES, reason, key: `cancel-call:${uri}` });
 
 const app = new Hono();
 
@@ -60,31 +64,38 @@ async function handle(c: Context, evt: Event) {
 
 async function created(lead: Lead, payload: Event["payload"]) {
   const rebooking = lead.stage === "CALL_BOOKED";
-  // A booking that arrives after the call or the purchase changes nothing, so it gets no confirmation.
+  // A booking that arrives after the purchase changes nothing, so it gets no confirmation.
   if (!rebooking && !(await advance(lead.id, "CALL_BOOKED")).changed) return;
 
-  const call_at = payload.scheduled_event.start_time;
-  if (rebooking) forgetSends(lead.id, PER_BOOKING);
+  // A new booking replaces the old one. (The same uri again is Calendly retrying this booking.)
+  if (rebooking && lead.call_uri !== payload.uri) {
+    if (lead.call_uri) await cancelCall(lead, lead.call_uri, "rescheduled");
+    forgetSends(lead.id, ["booking-confirmed"]);
+  }
   forgetSends(lead.id, ["rebook-link"]); // a later cancellation should offer the link again
+
+  const call_at = payload.scheduled_event.start_time;
   const updated = leads.update(lead.id, {
     call_at, call_uri: payload.uri, call_booked_at: nowIso(),
     first_name: lead.first_name ?? firstNameOf(payload.name),
     email: lead.email ?? payload.email,
   })!;
   await crm.sendEmail(updated, "booking-confirmed", { call_at });
+  await crm.startSequence(updated, "call-reminders", callReminders(updated, call_at, now()), { call_at }, `start:call-reminders:${payload.uri}`);
+  await crm.startSequence(updated, "post-call", postCall(call_at), { call_at }, `start:post-call:${payload.uri}`);
 }
 
 async function canceled(lead: Lead, payload: Event["payload"]) {
   // Only the booking we're tracking counts: a late cancel of a call that was already moved,
-  // or a cancel after the call or the purchase, changes nothing.
+  // or a cancel after the purchase, changes nothing.
   const current = lead.stage === "CALL_BOOKED" && (!lead.call_uri || lead.call_uri === payload.uri);
   if (!current) {
     emit({ dir: "state", source: "calendly", leadId: lead.id, summary: "cancellation of a booking that is no longer current; ignored" });
     return;
   }
-  // With no call time the sequence job sends no reminders and never marks the call done.
+  await cancelCall(lead, payload.uri, payload.rescheduled ? "rescheduled" : "canceled");
   leads.update(lead.id, { call_at: null, call_uri: null, call_booked_at: null });
-  forgetSends(lead.id, PER_BOOKING);
+  forgetSends(lead.id, ["booking-confirmed"]);
   // A reschedule's new booking is on its way; only a real cancellation gets the rebook link.
   if (!payload.rescheduled) {
     await crm.sendEmail(lead, "rebook-link", { booking_url: `${env.CALENDLY_URL}?utm_content=${lead.id}` });

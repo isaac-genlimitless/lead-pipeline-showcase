@@ -83,6 +83,8 @@ async function handleReply(evt: z.infer<typeof Body>) {
   if (draft.intent === "unsubscribe") {
     lead = leads.update(lead.id, { sms_opt_out: true })!;
     await crm.upsertContact(lead, { opted_out: true });
+    // Texts already scheduled in the CRM (a call reminder) must not go out either.
+    await crm.cancelSequences(lead, { sequences: "all", channels: ["sms"], reason: "opted out", key: "cancel-sms:opted-out" });
     return;
   }
 

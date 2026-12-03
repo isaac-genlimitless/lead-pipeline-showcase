@@ -5,24 +5,26 @@ import { runStory } from "../scripts/story";
 import { outbox } from "../src/lib/outbound";
 import { getDb } from "../src/db";
 
-test("a lead goes from cold DM to onboarded, and sales emails stop at purchase", async () => {
+test("a lead goes from cold DM to onboarded, and the sales sequences are cancelled at purchase", async () => {
   const lead = await runStory();
 
   assert.equal(lead.stage, "ONBOARDED");
   assert.equal(lead.email, "dana@coastalfit.co");
   assert.equal(lead.phone, "+15125550142");
   assert.deepEqual(lead.stage_history.map((h) => h.stage), [
-    "OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CALL_DONE", "CUSTOMER", "ONBOARDED",
+    "OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER", "ONBOARDED",
   ]);
 
   const emails = outbox("crm").filter((o) => o.event === "email.send").map((o) => o.data.template);
-  assert.deepEqual(emails, [
-    "booking-confirmed", "reminder-24h", "reminder-1h", "post-call-day-1", "post-call-day-2",
-    "welcome-start-onboarding", "welcome-check-in",
-  ]);
-  assert.ok(!emails.includes("post-call-day-3"), "no sales email after purchase");
+  assert.deepEqual(emails, ["booking-confirmed", "welcome-start-onboarding"], "sent the moment their trigger fired");
+  assert.deepEqual(outbox("sms").map((o) => o.template), ["welcome"]);
 
-  assert.deepEqual(outbox("sms").map((o) => o.template), ["reminder-1h", "welcome"]);
+  // Everything timed was handed to the CRM by a trigger; the payment cancelled the sales ones.
+  const sequences = outbox("crm").filter((o) => o.event.startsWith("sequence."))
+    .map((o) => `${o.event} ${o.data.sequence ?? o.data.sequences}`);
+  assert.deepEqual(sequences, [
+    "sequence.start call-reminders", "sequence.start post-call", "sequence.cancel all", "sequence.start onboarding",
+  ]);
 
   const dms = outbox("aop").map((o) => o.text as string);
   assert.ok(dms.some((t) => t.includes("calendly.com")), "booking link went out over the AOP");

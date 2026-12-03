@@ -325,7 +325,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const uid = () => "n_" + Math.random().toString(36).slice(2, 8);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const pretty = (x) => JSON.stringify(x, null, 2);
-const STORE = "lead-pipeline-builder:v2"; // v2: payment cancels the sales sequences in the CRM
+const STORE = "lead-pipeline-builder:v3"; // v3: trigger-based, timed messages scheduled in the CRM
 const NODE_W = 230, HEAD_H = 66, ROW_H = 26, GRID = 10;
 
 /* ---------------- Component catalogue ---------------- */
@@ -376,7 +376,7 @@ S.intake = { type: "object", required: ["business_name", "niche", "offer", "idea
 S.crmEnvelope = { type: "object", required: ["event", "data", "sent_at"], properties: { event: { enum: ["contact.upsert", "conversation.log", "pipeline.stage", "email.send", "sequence.cancel", "sequence.start"] }, data: { type: "object", required: ["external_id"] }, sent_at: { type: "string", format: "date-time" } } };
 S.email = { type: "object", required: ["event", "data"], properties: { event: { const: "email.send" }, data: { type: "object", required: ["external_id", "to", "template"], properties: { to: { type: "string", format: "email" }, template: { type: "string", minLength: 1 } } } } };
 S.seqCancel = { type: "object", required: ["event", "data"], properties: { event: { const: "sequence.cancel" }, data: { type: "object", required: ["external_id", "channels", "sequences"], properties: { channels: { type: "array", minItems: 1, items: { enum: ["email", "sms"] } }, sequences: { anyOf: [{ const: "all" }, { type: "array", items: { type: "string" } }] }, reason: { type: "string" } } } } };
-S.seqStart = { type: "object", required: ["event", "data"], properties: { event: { const: "sequence.start" }, data: { type: "object", required: ["external_id", "sequence"], properties: { sequence: { type: "string", minLength: 1 }, channels: { type: "array", items: { enum: ["email", "sms"] } }, vars: { type: "object" } } } } };
+S.seqStart = { type: "object", required: ["event", "data"], properties: { event: { const: "sequence.start" }, data: { type: "object", required: ["external_id", "sequence", "steps"], properties: { sequence: { type: "string", minLength: 1 }, steps: { type: "array", minItems: 1, items: { type: "object", required: ["channel", "template", "send_at"], properties: { channel: { enum: ["email", "sms"] }, template: { type: "string", minLength: 1 }, send_at: { type: "string", format: "date-time" } } } }, vars: { type: "object" } } } } };
 S.sms = { type: "object", required: ["to", "body", "template"], properties: { to: { type: "string", pattern: "^\\+?[0-9]{10,15}$" }, body: { type: "string", maxLength: 320 }, template: { type: "string" } } };
 
 const SAMPLES = {
@@ -399,6 +399,8 @@ const PROMPTS = {
 };
 
 const crmBody = (event, data) => ({ event, data: { external_id: "{{lead.id}}", ...data }, sent_at: "{{now}}" });
+// A CRM sequence: each step is sent by the CRM at its send_at, which the trigger works out.
+const seqBody = (sequence, steps, vars = {}) => crmBody("sequence.start", { sequence, to: "{{lead.email}}", phone: "{{lead.phone}}", steps, vars: { first_name: "{{lead.first_name}}", ...vars } });
 const emailBody = (template, vars = {}) => crmBody("email.send", { to: "{{lead.email}}", template, vars: { first_name: "{{lead.first_name}}", ...vars } });
 const http = (o) => ({ target: "crm", method: "POST", urlEnv: "CRM_WEBHOOK_URL", sign: true, once: false, runIf: "", schema: null, ...o });
 
@@ -406,7 +408,7 @@ const http = (o) => ({ target: "crm", method: "POST", urlEnv: "CRM_WEBHOOK_URL",
 const PRESETS = [
   { id: "aop", type: "trigger.webhook", name: "AOP · social DMs", desc: "Instagram, Facebook, LinkedIn DMs", cfg: () => ({ method: "POST", path: "/webhooks/aop", signature: { header: "x-aop-signature", scheme: "hmac-hex", secretEnv: "AOP_SECRET" }, idempotencyKey: "event_id", schema: clone(S.aop), sample: clone(SAMPLES.aop), testStage: "OUTREACH_SENT" }) },
   { id: "calendly", type: "trigger.webhook", name: "Calendly", desc: "Call booked or canceled", cfg: () => ({ method: "POST", path: "/webhooks/calendly", signature: { header: "calendly-webhook-signature", scheme: "t-v1", secretEnv: "CALENDLY_SIGNING_KEY" }, idempotencyKey: "payload.uri", schema: clone(S.calendly), sample: clone(SAMPLES.calendly), testStage: "CONTACT_CAPTURED" }) },
-  { id: "stripe", type: "trigger.webhook", name: "Stripe", desc: "Checkout completed", cfg: () => ({ method: "POST", path: "/webhooks/stripe", signature: { header: "stripe-signature", scheme: "t-v1", secretEnv: "STRIPE_WEBHOOK_SECRET" }, idempotencyKey: "id", schema: clone(S.stripe), sample: clone(SAMPLES.stripe), testStage: "CALL_DONE" }) },
+  { id: "stripe", type: "trigger.webhook", name: "Stripe", desc: "Checkout completed", cfg: () => ({ method: "POST", path: "/webhooks/stripe", signature: { header: "stripe-signature", scheme: "t-v1", secretEnv: "STRIPE_WEBHOOK_SECRET" }, idempotencyKey: "id", schema: clone(S.stripe), sample: clone(SAMPLES.stripe), testStage: "CALL_BOOKED" }) },
   { id: "onboarding", type: "trigger.webhook", name: "Onboarding chat", desc: "Intake conversation finished", cfg: () => ({ method: "POST", path: "/webhooks/onboarding", signature: { header: "x-onboarding-signature", scheme: "hmac-hex", secretEnv: "ONBOARDING_SECRET" }, idempotencyKey: "event_id", schema: clone(S.onboarding), sample: clone(SAMPLES.onboarding), testStage: "CUSTOMER" }) },
   { id: "webhook", type: "trigger.webhook", name: "Webhook", desc: "Any platform that can POST JSON", cfg: () => ({ method: "POST", path: "/webhooks/custom", signature: { header: "x-signature", scheme: "hmac-hex", secretEnv: "CUSTOM_SECRET" }, idempotencyKey: "id", schema: { type: "object", required: ["id"], properties: { id: { type: "string" } } }, sample: { id: "evt_001" }, testStage: "OUTREACH_SENT" }) },
   { id: "schedule", type: "trigger.schedule", name: "Schedule", desc: "Runs on a timer for every lead", cfg: () => ({ every: 1, unit: "minute", sample: { tick: "{{now}}" }, testStage: "CALL_BOOKED" }) },
@@ -425,7 +427,7 @@ const PRESETS = [
   { id: "crm_upsert", type: "action.http", name: "CRM · upsert contact", desc: "Create or update the contact", cfg: () => http({ body: crmBody("contact.upsert", { first_name: "{{lead.first_name}}", email: "{{lead.email}}", phone: "{{lead.phone}}", stage: "{{lead.stage}}", source: "{{lead.platform}}" }), schema: clone(S.crmEnvelope) }) },
   { id: "crm_email", type: "action.http", name: "CRM · send email", desc: "Template email through the CRM", cfg: () => http({ body: emailBody("template-name"), schema: clone(S.email), once: true, runIf: "{{lead.email}} exists" }) },
   { id: "crm_cancel", type: "action.http", name: "CRM · cancel sequences", desc: "Stop queued emails and texts", cfg: () => http({ body: crmBody("sequence.cancel", { channels: ["email", "sms"], sequences: "all", reason: "payment {{trigger.id}}" }), schema: clone(S.seqCancel), once: true }) },
-  { id: "crm_sequence", type: "action.http", name: "CRM · start sequence", desc: "Enrol the contact in a sequence", cfg: () => http({ body: crmBody("sequence.start", { sequence: "onboarding", channels: ["email", "sms"], to: "{{lead.email}}", phone: "{{lead.phone}}", vars: { first_name: "{{lead.first_name}}" } }), schema: clone(S.seqStart), once: true }) },
+  { id: "crm_sequence", type: "action.http", name: "CRM · start sequence", desc: "Schedule messages, each with a send time", cfg: () => http({ body: seqBody("my-sequence", [{ channel: "email", template: "template-name", send_at: "{{now + 1d}}" }]), schema: clone(S.seqStart), once: true }) },
   { id: "crm_log", type: "action.http", name: "CRM · log conversation", desc: "Append messages to the contact", cfg: () => http({ body: crmBody("conversation.log", { inbound: "{{trigger.text}}", outbound: null }), schema: clone(S.crmEnvelope) }) },
   { id: "sms", type: "action.http", name: "SMS", desc: "Text through the SMS provider", cfg: () => http({ target: "sms", urlEnv: "SMS_WEBHOOK_URL", body: { to: "{{lead.phone}}", body: "Hi {{lead.first_name}}, …", external_id: "{{lead.id}}", template: "custom" }, schema: clone(S.sms), once: true, runIf: "{{lead.phone}} exists && {{lead.sms_opt_out}} != true" }) },
   { id: "dm", type: "action.http", name: "AOP · send DM", desc: "Reply on the social platform", cfg: () => http({ target: "aop", urlEnv: "AOP_WEBHOOK_URL", body: { action: "send_message", conversation_id: "{{lead.conversation_id}}", platform: "{{lead.platform}}", text: "…" } }) },
@@ -436,8 +438,8 @@ const PRESET = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
 
 /* ---------------- Default workflow: the real pipeline ---------------- */
 const DEFAULT_STAGES = {
-  order: ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CALL_DONE", "CUSTOMER", "ONBOARDED"],
-  allowed: { OUTREACH_SENT: ["REPLIED"], REPLIED: ["CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER"], CONTACT_CAPTURED: ["CALL_BOOKED", "CUSTOMER"], CALL_BOOKED: ["CALL_DONE", "CUSTOMER"], CALL_DONE: ["CUSTOMER"], CUSTOMER: ["ONBOARDED"], ONBOARDED: [] },
+  order: ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER", "ONBOARDED"],
+  allowed: { OUTREACH_SENT: ["REPLIED"], REPLIED: ["CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER"], CONTACT_CAPTURED: ["CALL_BOOKED", "CUSTOMER"], CALL_BOOKED: ["CUSTOMER"], CUSTOMER: ["ONBOARDED"], ONBOARDED: [] },
 };
 const DEFAULT_ENV = [
   { key: "PUBLIC_URL", value: "http://localhost:8787", secret: false },
@@ -476,52 +478,51 @@ function defaultWorkflow() {
   N("stage_cc", "stage", 7, 40, "Stage → Contact captured", { to: "CONTACT_CAPTURED" });
   N("crm_upsert", "crm_upsert", 8, 40, "CRM · upsert contact");
 
-  // Lane 2: Calendly
+  // Lane 2: Calendly. A booking schedules everything the call needs, right then; a cancel cancels it.
   N("cal", "calendly", 0, 420, "Calendly");
   N("lead_cal", "lead", 1, 420, "Match booking to lead", { matchBy: "id", value: "{{trigger.payload.tracking.utm_content}}", set: { email: "{{trigger.payload.email}}", call_at: "{{trigger.payload.scheduled_event.start_time}}", call_booked_at: "{{now}}" } });
   N("route_cal", "router", 2, 407, "Booked or canceled?", { branches: [{ label: "Booked", when: '{{trigger.event}} == "invitee.created"' }, { label: "Canceled", when: '{{trigger.event}} == "invitee.canceled"' }], fallback: false });
   N("stage_booked", "stage", 3, 380, "Stage → Call booked", { to: "CALL_BOOKED" });
   N("email_booked", "crm_email", 4, 380, "Email · booking confirmed", { body: emailBody("booking-confirmed", { call_at: "{{lead.call_at}}" }) });
-  N("email_rebook", "crm_email", 3, 490, "Email · rebook link", { body: emailBody("rebook-link", { booking_url: "{{env.CALENDLY_URL}}" }), once: false });
+  N("start_reminders", "crm_sequence", 5, 380, "CRM · schedule call reminders", { body: seqBody("call-reminders", [
+    { channel: "email", template: "reminder-24h", send_at: "{{lead.call_at - 24h}}" },
+    { channel: "email", template: "reminder-1h", send_at: "{{lead.call_at - 1h}}" },
+    { channel: "sms", template: "reminder-1h", send_at: "{{lead.call_at - 1h}}" },
+  ], { call_at: "{{lead.call_at}}" }) });
+  N("start_postcall", "crm_sequence", 6, 380, "CRM · schedule post-call follow-ups", { body: seqBody("post-call", [
+    { channel: "email", template: "post-call-day-1", send_at: "{{lead.call_at + 45m}}" },
+    { channel: "email", template: "post-call-day-2", send_at: "{{lead.call_at + 45m + 1d}}" },
+    { channel: "email", template: "post-call-day-3", send_at: "{{lead.call_at + 45m + 2d}}" },
+    { channel: "email", template: "post-call-day-4", send_at: "{{lead.call_at + 45m + 3d}}" },
+  ], { call_at: "{{lead.call_at}}" }) });
+  N("cancel_call", "crm_cancel", 3, 490, "CRM · cancel this call's sequences", { body: crmBody("sequence.cancel", { channels: ["email", "sms"], sequences: ["call-reminders", "post-call"], reason: "{{trigger.event}}" }) });
+  N("email_rebook", "crm_email", 4, 490, "Email · rebook link", { body: emailBody("rebook-link", { booking_url: "{{env.CALENDLY_URL}}" }), once: false, runIf: "{{trigger.payload.rescheduled}} != true" });
 
-  // Lane 3: timed sequences
-  N("tick", "schedule", 0, 690, "Every minute");
-  N("route_seq", "router", 1, 664, "Where is the lead?", { branches: [{ label: "Call booked", when: '{{lead.stage}} == "CALL_BOOKED"' }, { label: "Call done", when: '{{lead.stage}} == "CALL_DONE"' }, { label: "Customer", when: '{{lead.stage}} == "CUSTOMER" || {{lead.stage}} == "ONBOARDED"' }], fallback: false });
-  N("wait_24", "delay", 2, 600, "Until 24h before call", { amount: 24, unit: "hour", relation: "before", anchor: "{{lead.call_at}}" });
-  N("email_24", "crm_email", 3, 600, "Email · reminder 24h", { body: emailBody("reminder-24h", { call_at: "{{lead.call_at}}" }) });
-  N("wait_1", "delay", 4, 600, "Until 1h before call", { amount: 1, unit: "hour", relation: "before", anchor: "{{lead.call_at}}" });
-  N("email_1", "crm_email", 5, 560, "Email · reminder 1h", { body: emailBody("reminder-1h", { call_at: "{{lead.call_at}}" }) });
-  N("sms_1", "sms", 5, 650, "SMS · reminder 1h", { body: { to: "{{lead.phone}}", body: "Hi {{lead.first_name}}, quick reminder: our call starts in an hour. Reply STOP to opt out.", external_id: "{{lead.id}}", template: "reminder-1h" } });
-  N("wait_done", "delay", 6, 600, "45 min after call starts", { amount: 45, unit: "minute", relation: "after", anchor: "{{lead.call_at}}" });
-  N("stage_done", "stage", 7, 600, "Stage → Call done", { to: "CALL_DONE" });
-  N("email_fu", "crm_email", 8, 680, "Email · post-call follow-ups", { body: emailBody("post-call-day-1") }, "post_call");
-  N("wait_2d", "delay", 2, 790, "2 days after purchase", { amount: 2, unit: "day", relation: "after", anchor: "{{lead.customer_at}}" });
-  N("email_checkin", "crm_email", 3, 790, "Email · welcome check-in", { body: emailBody("welcome-check-in") });
+  // Lane 3: Stripe. Payment cancels everything scheduled, then starts onboarding.
+  N("stripe", "stripe", 0, 660, "Stripe");
+  N("paid_only", "filter", 1, 660, "Paid checkouts only", { when: '{{trigger.data.object.payment_status}} == "paid"' });
+  N("lead_stripe", "lead", 2, 660, "Match payment to lead", { mode: "find", matchBy: "id", value: "{{trigger.data.object.client_reference_id}}", set: { email: "{{trigger.data.object.customer_details.email}}", phone: "{{trigger.data.object.customer_details.phone}}", amount_paid: "{{trigger.data.object.amount_total}}", customer_at: "{{now}}" } });
+  N("stage_customer", "stage", 3, 660, "Stage → Customer", { to: "CUSTOMER" });
+  N("cancel_sales", "crm_cancel", 4, 660, "CRM · cancel everything scheduled");
+  N("start_onboarding", "crm_sequence", 5, 660, "CRM · start onboarding sequence", { body: seqBody("onboarding", [
+    { channel: "email", template: "welcome-check-in", send_at: "{{now + 2d}}" },
+  ], { onboarding_url: "{{env.PUBLIC_URL}}/onboard/{{lead.id}}" }) });
+  N("email_welcome", "crm_email", 6, 660, "Email · start onboarding", { body: emailBody("welcome-start-onboarding", { onboarding_url: "{{env.PUBLIC_URL}}/onboard/{{lead.id}}" }) });
+  N("sms_welcome", "sms", 6, 750, "SMS · welcome", { body: { to: "{{lead.phone}}", body: "Welcome aboard, {{lead.first_name}}! Check your email for your setup link. Reply STOP to opt out.", external_id: "{{lead.id}}", template: "welcome" } });
 
-  // Lane 4: Stripe
-  N("stripe", "stripe", 0, 930, "Stripe");
-  N("paid_only", "filter", 1, 930, "Paid checkouts only", { when: '{{trigger.data.object.payment_status}} == "paid"' });
-  N("lead_stripe", "lead", 2, 930, "Match payment to lead", { mode: "find", matchBy: "id", value: "{{trigger.data.object.client_reference_id}}", set: { email: "{{trigger.data.object.customer_details.email}}", phone: "{{trigger.data.object.customer_details.phone}}", amount_paid: "{{trigger.data.object.amount_total}}", customer_at: "{{now}}" } });
-  N("stage_customer", "stage", 3, 930, "Stage → Customer", { to: "CUSTOMER" });
-  N("cancel_sales", "crm_cancel", 4, 930, "CRM · cancel sales emails + SMS");
-  N("start_onboarding", "crm_sequence", 5, 930, "CRM · start onboarding sequence", { body: crmBody("sequence.start", { sequence: "onboarding", channels: ["email", "sms"], to: "{{lead.email}}", phone: "{{lead.phone}}", vars: { first_name: "{{lead.first_name}}", onboarding_url: "{{env.PUBLIC_URL}}/onboard/{{lead.id}}" } }) });
-  N("email_welcome", "crm_email", 6, 930, "Email · start onboarding", { body: emailBody("welcome-start-onboarding", { onboarding_url: "{{env.PUBLIC_URL}}/onboard/{{lead.id}}" }) });
-  N("sms_welcome", "sms", 6, 1020, "SMS · welcome", { body: { to: "{{lead.phone}}", body: "Welcome aboard, {{lead.first_name}}! Check your email for your setup link. Reply STOP to opt out.", external_id: "{{lead.id}}", template: "welcome" } });
-
-  // Lane 5: onboarding
-  N("onb", "onboarding", 0, 1140, "Onboarding chat");
-  N("lead_onb", "lead", 1, 1140, "Match chat to lead", { mode: "find", matchBy: "id", value: "{{trigger.lead_id}}", set: {} });
-  N("intake", "intake", 2, 1140, "Intake extractor", {}, "intake");
-  N("builder", "builder", 3, 1140, "Account builder");
-  N("stage_onb", "stage", 4, 1140, "Stage → Onboarded", { to: "ONBOARDED" });
-  N("crm_profile", "crm_upsert", 5, 1140, "CRM · save profile", { body: crmBody("contact.upsert", { business_name: "{{steps.intake.business_name}}", niche: "{{steps.intake.niche}}", monthly_lead_goal: "{{steps.intake.monthly_lead_goal}}", brand_tone: "{{steps.intake.brand_tone}}", stage: "{{lead.stage}}" }) });
+  // Lane 4: onboarding
+  N("onb", "onboarding", 0, 870, "Onboarding chat");
+  N("lead_onb", "lead", 1, 870, "Match chat to lead", { mode: "find", matchBy: "id", value: "{{trigger.lead_id}}", set: {} });
+  N("intake", "intake", 2, 870, "Intake extractor", {}, "intake");
+  N("builder", "builder", 3, 870, "Account builder");
+  N("stage_onb", "stage", 4, 870, "Stage → Onboarded", { to: "ONBOARDED" });
+  N("crm_profile", "crm_upsert", 5, 870, "CRM · save profile", { body: crmBody("contact.upsert", { business_name: "{{steps.intake.business_name}}", niche: "{{steps.intake.niche}}", monthly_lead_goal: "{{steps.intake.monthly_lead_goal}}", brand_tone: "{{steps.intake.brand_tone}}", stage: "{{lead.stage}}" }) });
 
   E("aop", "lead_aop"); E("lead_aop", "route_aop"); E("route_aop", "draft", 0); E("route_aop", "log_opener", 1);
   E("draft", "send_dm"); E("draft", "stage_replied"); E("stage_replied", "contact_router");
   E("contact_router", "save_contact", 0); E("contact_router", "opt_out", 1); E("save_contact", "stage_cc"); E("stage_cc", "crm_upsert");
-  E("cal", "lead_cal"); E("lead_cal", "route_cal"); E("route_cal", "stage_booked", 0); E("route_cal", "email_rebook", 1); E("stage_booked", "email_booked");
-  E("tick", "route_seq"); E("route_seq", "wait_24", 0); E("wait_24", "email_24"); E("email_24", "wait_1"); E("wait_1", "email_1"); E("wait_1", "sms_1");
-  E("email_1", "wait_done"); E("wait_done", "stage_done"); E("stage_done", "email_fu"); E("route_seq", "email_fu", 1); E("route_seq", "wait_2d", 2); E("wait_2d", "email_checkin");
+  E("cal", "lead_cal"); E("lead_cal", "route_cal"); E("route_cal", "stage_booked", 0); E("route_cal", "cancel_call", 1);
+  E("stage_booked", "email_booked"); E("email_booked", "start_reminders"); E("start_reminders", "start_postcall"); E("cancel_call", "email_rebook");
   E("stripe", "paid_only"); E("paid_only", "lead_stripe"); E("lead_stripe", "stage_customer"); E("stage_customer", "cancel_sales"); E("cancel_sales", "start_onboarding"); E("start_onboarding", "email_welcome"); E("start_onboarding", "sms_welcome");
   E("onb", "lead_onb"); E("lead_onb", "intake"); E("intake", "builder"); E("builder", "stage_onb"); E("stage_onb", "crm_profile");
 
@@ -631,12 +632,23 @@ function getPath(obj, path) {
   if (!path) return undefined;
   return path.replace(/\[(\d+)\]/g, ".$1").split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
 }
-const TPL = /\{\{\s*([\w.\[\]-]+)\s*\}\}/g;
+// A variable, optionally shifted in time: {{lead.call_at - 24h}}, {{now + 2d}}, {{lead.call_at + 45m + 1d}}.
+const TPL = /\{\{\s*([\w.\[\]-]+)((?:\s+[+-]\s*\d+\s*[mhd])*)\s*\}\}/g;
+const SHIFT_MS = { m: 60e3, h: 3600e3, d: 86400e3 };
+function lookup(ctx, path, shift) {
+  const x = getPath(ctx, path);
+  if (!shift || !shift.trim()) return x;
+  const t = Date.parse(x);
+  if (x == null || isNaN(t)) return undefined; // only dates can be shifted
+  let ms = 0;
+  for (const [, sign, n, u] of shift.matchAll(/([+-])\s*(\d+)\s*([mhd])/g)) ms += (sign === "-" ? -1 : 1) * Number(n) * SHIFT_MS[u];
+  return new Date(t + ms).toISOString().replace(/\.000Z$/, "Z");
+}
 function resolve(v, ctx) {
   if (typeof v === "string") {
-    const whole = v.match(/^\{\{\s*([\w.\[\]-]+)\s*\}\}$/);
-    if (whole) return getPath(ctx, whole[1]);
-    return v.replace(TPL, (_, p) => { const x = getPath(ctx, p); return x == null ? "" : typeof x === "object" ? JSON.stringify(x) : String(x); });
+    const whole = v.match(new RegExp("^" + TPL.source + "$"));
+    if (whole) return lookup(ctx, whole[1], whole[2]);
+    return v.replace(TPL, (_, p, shift) => { const x = lookup(ctx, p, shift); return x == null ? "" : typeof x === "object" ? JSON.stringify(x) : String(x); });
   }
   if (Array.isArray(v)) return v.map((x) => resolve(x, ctx));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x, ctx)]));
@@ -1494,7 +1506,7 @@ async function execNode(n, ctx, run) {
     case "action.http": {
       const body = resolve(c.body, ctx);
       if (c.schema) { const errs = validate(c.schema, body); if (errs.length) return { status: "error", summary: `Not sent: body fails payload schema (${errs[0]})`, data: { body, errors: errs } }; }
-      const tplName = body?.data?.template || body?.template || body?.event || body?.action || n.key;
+      const tplName = body?.data?.template || body?.template || (body?.data?.sequence ? body.event + " " + body.data.sequence : null) || body?.event || body?.action || n.key;
       const onceKey = ctx.lead.id + "|" + c.target + "|" + tplName;
       if (c.once && run.sent.has(onceKey)) return { status: "skip", continue: true, summary: `Already sent ${tplName} to this lead` };
       run.sent.add(onceKey);

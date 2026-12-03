@@ -41,8 +41,9 @@ CREATE TABLE IF NOT EXISTS sends (
   PRIMARY KEY (lead_id, channel, template)
 );
 
--- One-off CRM commands per lead (cancel the sales sequences, start onboarding). A row is written
--- only once the CRM accepts the command, so a failed one is retried with the provider's retry.
+-- CRM commands that must happen once (start a booking's reminders, cancel them, start onboarding).
+-- A row is written only once the CRM accepts the command, so a failed one is retried with the
+-- provider's retry of the webhook that asked for it.
 CREATE TABLE IF NOT EXISTS crm_commands (
   lead_id TEXT NOT NULL,
   command TEXT NOT NULL,
