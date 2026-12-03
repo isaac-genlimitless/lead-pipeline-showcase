@@ -20,6 +20,9 @@ export type Lead = {
   call_booked_at: string | null;
   sms_opt_out: boolean;
   business: Record<string, unknown> | null;
+  /** Everything the outreach platform has told us about the person (bio, profile URL, ...). */
+  profile: Record<string, unknown> | null;
+  crm_contact_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -34,6 +37,7 @@ function toLead(r: Row | undefined): Lead | null {
     stage: r.stage, stage_history: JSON.parse(r.stage_history), call_at: r.call_at ?? null, call_uri: r.call_uri ?? null,
     call_booked_at: r.call_booked_at ?? null,
     sms_opt_out: !!r.sms_opt_out, business: r.business_json ? JSON.parse(r.business_json) : null,
+    profile: r.profile_json ? JSON.parse(r.profile_json) : null, crm_contact_id: r.crm_contact_id ?? null,
     created_at: r.created_at, updated_at: r.updated_at,
   };
 }
@@ -68,11 +72,11 @@ export const leads = {
     (getDb().prepare("SELECT * FROM leads WHERE stage = ?").all(stage) as Row[]).map((r) => toLead(r)!),
 
   /** Patch plain fields. Stage changes must go through advance() in leadMachine.ts. */
-  update(id: string, patch: Partial<Pick<Lead, "conversation_id" | "first_name" | "email" | "phone" | "call_at" | "call_uri" | "call_booked_at" | "sms_opt_out" | "business">>) {
+  update(id: string, patch: Partial<Pick<Lead, "conversation_id" | "first_name" | "email" | "phone" | "call_at" | "call_uri" | "call_booked_at" | "sms_opt_out" | "business" | "profile" | "crm_contact_id">>) {
     const cols: string[] = [], vals: any[] = [];
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) continue;
-      if (k === "business") { cols.push("business_json = ?"); vals.push(v === null ? null : JSON.stringify(v)); }
+      if (k === "business" || k === "profile") { cols.push(`${k}_json = ?`); vals.push(v === null ? null : JSON.stringify(v)); }
       else if (k === "sms_opt_out") { cols.push("sms_opt_out = ?"); vals.push(v ? 1 : 0); }
       else { cols.push(`${k} = ?`); vals.push(v); }
     }

@@ -80,8 +80,8 @@ To watch it on the showcase page, run `npm run demo -- --serve` and open
 
 ## The journey
 
-1. The outreach platform sends a cold DM and reports it (`message.sent`), which creates the lead.
-2. The prospect replies. The reply setter agent writes the next message (`ReplyDraft`), the pipeline sends it back through the outreach platform and logs both sides in the CRM.
+1. The outreach platform sends a cold DM and reports it (`message.sent`), which creates the lead and stores everything the platform knows about the person (profile, bio, location, ...).
+2. The prospect replies. Before anything is written, the pipeline asks the CRM whether it already knows them (`contact.lookup`, matched on email, phone or social handle). The reply setter agent then gets everything: the lead record, the outreach platform's profile, the whole conversation and, if the CRM knows them, their full CRM record (notes, deals, appointments, past messages). It writes the next message (`ReplyDraft`), the pipeline sends it back through the outreach platform and logs both sides in the CRM.
 3. When the prospect shares an email or phone, the agent pulls it out, the CRM contact is created, and a Calendly link goes out.
 4. Calendly reports the booking. The confirmation email goes out, and the CRM gets two sequences with exact send times: the 24-hour and 1-hour reminders (email and SMS), and one follow-up a day for 4 days starting 45 minutes after the call. A cancellation or reschedule cancels them.
 5. Stripe reports the purchase. The CRM cancels everything still scheduled and starts the onboarding sequence; the welcome email and text go out with a private onboarding link.

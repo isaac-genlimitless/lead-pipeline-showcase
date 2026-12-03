@@ -8,6 +8,8 @@ export const env = {
   PUBLIC_URL: e.PUBLIC_URL ?? "http://localhost:8787",
 
   CRM_WEBHOOK_URL: e.CRM_WEBHOOK_URL ?? "",
+  // Answers contact.lookup with the CRM's record for a person. Defaults to the CRM webhook URL.
+  CRM_LOOKUP_URL: e.CRM_LOOKUP_URL || e.CRM_WEBHOOK_URL || "",
   AOP_WEBHOOK_URL: e.AOP_WEBHOOK_URL ?? "",
   SMS_WEBHOOK_URL: e.SMS_WEBHOOK_URL ?? "",
   OUTBOUND_SIGNING_SECRET: e.OUTBOUND_SIGNING_SECRET ?? "dev-outbound-secret",

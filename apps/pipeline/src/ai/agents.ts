@@ -6,6 +6,7 @@ import { z } from "zod";
 import { env } from "../config";
 import type { Message } from "../core/leads";
 import { emit } from "../lib/events";
+import { setterPrompt, type ReplyContext } from "./context";
 import { INTAKE_PROMPT, SETTER_PROMPT } from "./prompts";
 import { IntakeProfile, ReplyDraft, type Turn } from "./schemas";
 import { showcaseIntake, showcaseReply } from "./showcase";
@@ -42,18 +43,20 @@ async function callTool<T extends z.ZodType>(opts: {
 const contactLabel = (c: ReplyDraft["contact"]) => [c?.email && "email", c?.phone && "phone"].filter(Boolean).join("+") || "none";
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Reply setter: reads the DM thread, writes the next message, pulls out any contact details. */
-export async function draftReply(thread: Message[], ctx: { first_name?: string | null; booking_url: string }): Promise<ReplyDraft> {
+/**
+ * Reply setter: reads the DM thread and everything we know about the person (lead record, AOP
+ * profile, CRM record), writes the next message and pulls out any contact details.
+ */
+export async function draftReply(thread: Message[], ctx: ReplyContext): Promise<ReplyDraft> {
   let draft: ReplyDraft;
   let via = "showcase";
   let error: string | undefined;
 
   if (env.ANTHROPIC_API_KEY) {
     try {
-      const transcript = thread.map((m) => `${m.role}: ${m.text}`).join("\n");
       draft = await callTool({
         system: SETTER_PROMPT,
-        prompt: `Prospect first name: ${ctx.first_name ?? "unknown"}\nBooking link: ${ctx.booking_url}\n\nConversation so far:\n${transcript}\n\nWrite the next reply.`,
+        prompt: setterPrompt(thread, ctx),
         tool: "reply",
         description: "Send the next reply to the prospect.",
         schema: ReplyDraft,
@@ -69,7 +72,7 @@ export async function draftReply(thread: Message[], ctx: { first_name?: string |
     draft = showcaseReply(thread, ctx);
   }
 
-  emit({ dir: "ai", source: "ai", summary: `ReplyDraft intent=${draft.intent} contact=${contactLabel(draft.contact)}`, data: { via, error, draft } });
+  emit({ dir: "ai", source: "ai", summary: `ReplyDraft intent=${draft.intent} contact=${contactLabel(draft.contact)}`, data: { via, error, draft, crm: ctx.crm ? (ctx.crm.found ? "found" : "not_found") : "not_checked" } });
   return draft;
 }
 
