@@ -24,6 +24,8 @@ its webhook payload and the code behind it, or play one lead's journey end to en
 **[Open the pipeline builder →](https://isaac-genlimitless.github.io/lead-pipeline-showcase/apps/builder/)** The same pipeline as an editable
 workflow: add and remove blocks, edit webhooks, JSON Schemas, prompts and routing, then test-run it.
 
+[![The interactive showcase: seven platforms around the pipeline core, with a play button and event log](docs/screenshots/pipeline.png)](https://isaac-genlimitless.github.io/lead-pipeline-showcase/)
+
 ```mermaid
 flowchart LR
   AOP[Outreach platform] <-->|replies / sends| Core
