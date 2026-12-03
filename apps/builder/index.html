@@ -1,0 +1,1600 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pipeline Builder · Multiagent Sales Pipeline</title>
+<meta name="description" content="Build and test the multiagent sales pipeline: webhooks, JSON schemas, AI agents, routing and outbound actions on one canvas.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315201f'/%3E%3Ccircle cx='9' cy='16' r='3' fill='%233cc3b9'/%3E%3Ccircle cx='23' cy='9' r='3' fill='%23f2a24c'/%3E%3Ccircle cx='23' cy='23' r='3' fill='%23a891f2'/%3E%3Cpath d='M9 16L23 9M9 16L23 23' stroke='%23e3ebe9' stroke-width='1.5' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #f3f5f4; --surface: #ffffff; --surface-2: #f8faf9; --ink: #15201f; --muted: #5b6967; --line: #d3dad8; --line-strong: #aab6b3;
+  --in: #0a7c77; --out: #b35f06; --ai: #6a4cb0; --core: #3d4a48; --signal: #e07a10; --ok: #1d7f4e; --err: #c0392b; --warn: #a86a00;
+  --code-bg: #142120; --code-fg: #dce7e4; --redact: #26302f; --grid: #d9e0de;
+  --f-display: "Familjen Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1413; --surface: #16201f; --surface-2: #121b1a; --ink: #e3ebe9; --muted: #92a29f; --line: #2a3735; --line-strong: #465855;
+  --in: #3cc3b9; --out: #f2a24c; --ai: #a891f2; --core: #c4d0ce; --signal: #ffad4d; --ok: #4cc98a; --err: #ff7a6b; --warn: #f2c14c;
+  --code-bg: #0a1010; --redact: #c9d3d1; --grid: #1f2a29; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1413; --surface: #16201f; --surface-2: #121b1a; --ink: #e3ebe9; --muted: #92a29f; --line: #2a3735; --line-strong: #465855;
+  --in: #3cc3b9; --out: #f2a24c; --ai: #a891f2; --core: #c4d0ce; --signal: #ffad4d; --ok: #4cc98a; --err: #ff7a6b; --warn: #f2c14c;
+  --code-bg: #0a1010; --redact: #c9d3d1; --grid: #1f2a29; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--f-body); overflow: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { font-weight: 500; font-size: 13px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--ink); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button.ghost { background: transparent; border-color: transparent; }
+button.ghost:hover:not(:disabled) { border-color: var(--line-strong); }
+button.danger { color: var(--err); }
+button.sm { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+input[type=text], input[type=number], input[type=url], input:not([type]), select, textarea {
+  width: 100%; background: var(--surface-2); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; font-size: 13px; }
+input:focus, select:focus, textarea:focus { border-color: var(--in); outline: none; }
+textarea { resize: vertical; min-height: 64px; }
+textarea.code, input.code { font: 12.5px/1.5 var(--f-mono); tab-size: 2; }
+textarea.code { min-height: 220px; background: var(--code-bg); color: var(--code-fg); border-color: transparent; white-space: pre; }
+textarea.code.bad { border-color: var(--err); }
+label.f { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
+label.f > span small { font-weight: 400; }
+.row { display: flex; gap: 8px; align-items: center; }
+.grow { flex: 1; min-width: 0; }
+.eyebrow { font: 500 10.5px/1 var(--f-mono); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+.mono { font-family: var(--f-mono); }
+.muted { color: var(--muted); }
+kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+
+/* App shell */
+.app { display: grid; grid-template-rows: auto 1fr; height: 100vh; height: 100dvh; }
+.top { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--line); min-width: 0; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand svg { flex: none; }
+.brand .titles { display: grid; gap: 2px; min-width: 0; }
+.brand input { font: 600 16px var(--f-display); background: transparent; border: 1px solid transparent; padding: 1px 4px; margin-left: -5px; width: 320px; max-width: 34vw; }
+.brand input:hover { border-color: var(--line); }
+.saved { font: 11px var(--f-mono); color: var(--muted); }
+.top .spacer { flex: 1; }
+.top .group { display: flex; gap: 6px; align-items: center; }
+.issues-btn[data-n="0"] { color: var(--ok); }
+.issues-btn:not([data-n="0"]) { color: var(--err); }
+.menu { position: relative; }
+.menu-list { position: absolute; right: 0; top: calc(100% + 6px); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; padding: 6px; display: none; z-index: 50; min-width: 220px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+.menu.open .menu-list { display: grid; }
+.menu-list button { text-align: left; border: 0; background: transparent; padding: 7px 10px; }
+.menu-list button:hover { background: var(--bg); }
+.menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+
+.main { display: grid; grid-template-columns: 236px minmax(0, 1fr) 400px; min-height: 0; }
+.center { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
+
+/* Palette */
+.palette { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding: 12px 10px 20px; display: grid; align-content: start; gap: 14px; }
+.palette input { margin-bottom: -4px; }
+.pal-group { display: grid; gap: 5px; }
+.pal-group h4 { margin: 0 0 2px 4px; }
+.pal-item { display: grid; grid-template-columns: 26px 1fr; gap: 2px 8px; align-items: center; text-align: left; padding: 7px 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); cursor: grab; white-space: normal; }
+.pal-item:active { cursor: grabbing; }
+.pal-item .ic { grid-row: span 2; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font: 600 11px var(--f-mono); color: #fff; }
+.pal-item b { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.pal-item small { font-size: 11.5px; color: var(--muted); line-height: 1.25; }
+.c-trigger { --c: var(--in); } .c-ai { --c: var(--ai); } .c-logic { --c: var(--core); } .c-action { --c: var(--out); } .c-redacted { --c: var(--redact); }
+.pal-item .ic, .node .ic { background: var(--c); }
+:root[data-theme="dark"] .pal-item .ic, :root[data-theme="dark"] .node .ic { color: #0e1413; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pal-item .ic, :root:not([data-theme="light"]) .node .ic { color: #0e1413; } }
+
+/* Canvas */
+.viewport { position: relative; overflow: hidden; background-color: var(--bg); background-image: radial-gradient(var(--grid) 1.2px, transparent 1.2px); touch-action: none; cursor: default; }
+.viewport.panning { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.world svg.edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.edge { fill: none; stroke: var(--line-strong); stroke-width: 2; }
+.edge-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.edge-g:hover .edge { stroke: var(--ink); }
+.edge-g.sel .edge { stroke: var(--signal); stroke-width: 3; }
+.edge-g.hot .edge { stroke: var(--signal); stroke-width: 3; stroke-dasharray: 8 6; animation: flow .6s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -14; } }
+.edge.temp { stroke: var(--signal); stroke-dasharray: 5 5; }
+.edge-x { pointer-events: all; cursor: pointer; }
+.edge-x circle { fill: var(--surface); stroke: var(--signal); stroke-width: 2; }
+.edge-x path { stroke: var(--signal); stroke-width: 2; }
+
+.node { position: absolute; width: 230px; background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: 11px; box-shadow: 0 1px 2px rgba(0,0,0,.06); user-select: none; cursor: grab; }
+.node::before { content: ""; position: absolute; left: -1.5px; top: -1.5px; bottom: -1.5px; width: 5px; border-radius: 11px 0 0 11px; background: var(--c); }
+.node.c-redacted { border-style: dashed; }
+.node.c-redacted::before { background: repeating-linear-gradient(45deg, var(--redact) 0 2px, transparent 2px 4px); }
+.node.sel { border-color: var(--signal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 25%, transparent), 0 8px 24px rgba(0,0,0,.14); }
+.node.dragging { cursor: grabbing; box-shadow: 0 12px 30px rgba(0,0,0,.2); z-index: 5; }
+.node .head { display: grid; grid-template-columns: 24px 1fr auto; gap: 0 9px; align-items: center; padding: 9px 10px 9px 14px; height: 66px; }
+.node .ic { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font: 600 10px var(--f-mono); color: #fff; grid-row: span 2; }
+.node .nm { font: 600 13.5px/1.2 var(--f-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node .sb { font: 11px/1.3 var(--f-mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; grid-column: 2 / 4; }
+.node .badge { font: 600 10px var(--f-mono); color: #fff; background: var(--err); border-radius: 999px; padding: 1px 6px; }
+.node .runst { font: 600 11px var(--f-mono); }
+.node.run-running { border-color: var(--signal); }
+.node.run-ok { border-color: var(--ok); }
+.node.run-ok .runst { color: var(--ok); }
+.node.run-skip .runst, .node.run-stop .runst { color: var(--muted); }
+.node.run-error { border-color: var(--err); }
+.node.run-error .runst { color: var(--err); }
+.node .rows { border-top: 1px solid var(--line); padding: 3px 0; }
+.node .brow { height: 26px; display: flex; align-items: center; padding: 0 22px 0 14px; font-size: 12px; gap: 6px; }
+.node .brow span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node .brow.else span { color: var(--muted); font-style: italic; }
+.port { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line-strong); transform: translate(-50%, -50%); z-index: 2; }
+.port.out { cursor: crosshair; }
+.port.out:hover, .port.in.target { border-color: var(--signal); background: var(--signal); }
+.node.c-trigger .port.out { border-color: var(--in); }
+
+.canvas-tools { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 4px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.canvas-tools button { padding: 3px 9px; }
+.canvas-tools .zoom { font: 12px var(--f-mono); min-width: 46px; text-align: center; color: var(--muted); }
+.canvas-hint { position: absolute; right: 12px; bottom: 12px; font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--surface) 85%, transparent); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
+.drop-hint { position: absolute; inset: 10px; border: 2px dashed var(--signal); border-radius: 14px; pointer-events: none; display: none; }
+.viewport.dropping .drop-hint { display: block; }
+
+/* Run panel */
+.runp { background: var(--surface); border-top: 1px solid var(--line); display: grid; grid-template-rows: auto 1fr; max-height: 300px; }
+.runp.collapsed { grid-template-rows: auto 0; }
+.runp.collapsed .runlog { display: none; }
+.runbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; }
+.runbar select { width: auto; max-width: 220px; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 5px 10px; background: transparent; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.runlog { overflow-y: auto; border-top: 1px solid var(--line); padding: 4px 0; min-height: 0; font-size: 13px; }
+.runlog .empty { padding: 18px 16px; color: var(--muted); }
+.le { display: grid; grid-template-columns: 22px 190px 1fr auto; gap: 8px; padding: 5px 14px; align-items: baseline; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+.le .st { font: 600 12px var(--f-mono); text-align: center; }
+.le.ok .st { color: var(--ok); } .le.error .st { color: var(--err); } .le.skip .st, .le.stop .st { color: var(--muted); } .le.warn .st { color: var(--warn); }
+.le .who { font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.le .who:hover { text-decoration: underline; }
+.le .ms { font: 11px var(--f-mono); color: var(--muted); }
+.le details { grid-column: 2 / 5; }
+.le summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.le pre { margin: 6px 0 4px; background: var(--code-bg); color: var(--code-fg); padding: 10px 12px; border-radius: 8px; font: 12px/1.5 var(--f-mono); overflow-x: auto; max-height: 260px; }
+.le.final { background: var(--surface-2); }
+
+/* Inspector */
+.insp { background: var(--surface); border-left: 1px solid var(--line); display: grid; grid-template-rows: auto auto 1fr; min-height: 0; }
+.insp-head { padding: 14px 16px 10px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+.insp-head .nameinput { font: 600 18px var(--f-display); border: 1px solid transparent; background: transparent; padding: 2px 5px; margin-left: -6px; }
+.insp-head .nameinput:hover { border-color: var(--line); }
+.tag { font: 600 10px/1 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--c); display: inline-flex; align-items: center; gap: 6px; }
+.tag::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+.tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 9px 10px 8px; color: var(--muted); }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.insp-body { overflow-y: auto; padding: 14px 16px 40px; display: grid; gap: 14px; align-content: start; min-height: 0; }
+.note { font-size: 12.5px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.note.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.note.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--line)); }
+.note.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+.errtext { font: 12px var(--f-mono); color: var(--err); white-space: pre-wrap; }
+.oktext { font: 12px var(--f-mono); color: var(--ok); }
+.codebox { position: relative; background: var(--code-bg); color: var(--code-fg); border-radius: 8px; padding: 10px 12px; font: 12px/1.55 var(--f-mono); white-space: pre-wrap; word-break: break-all; }
+.codebox button { position: absolute; top: 6px; right: 6px; background: transparent; color: var(--code-fg); border-color: #456; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { font: 11.5px var(--f-mono); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; }
+.chip:hover { border-color: var(--in); color: var(--in); }
+.sec { display: grid; gap: 10px; }
+.sec h3 { font: 600 13px var(--f-display); margin: 4px 0 0; }
+.list { display: grid; gap: 8px; }
+.card { border: 1px solid var(--line); border-radius: 9px; padding: 10px; display: grid; gap: 8px; background: var(--surface-2); }
+.envrow { display: grid; grid-template-columns: 1fr 1.2fr auto auto; gap: 6px; align-items: center; }
+.envrow input { font: 12px var(--f-mono); }
+.stage-grid { display: grid; gap: 6px; }
+.stage-row { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--surface-2); display: grid; gap: 6px; }
+.stage-row .nexts { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.stage-row .nexts label { display: inline-flex; gap: 4px; align-items: center; font-family: var(--f-mono); font-size: 11px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.check input { width: auto; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.stat { border: 1px solid var(--line); border-radius: 9px; padding: 8px; text-align: center; }
+.stat b { display: block; font: 600 20px var(--f-display); }
+.stat span { font-size: 11px; color: var(--muted); }
+.trig-list { display: grid; gap: 6px; }
+.trig-list button { text-align: left; display: grid; gap: 1px; white-space: normal; }
+.trig-list small { font: 11px var(--f-mono); color: var(--muted); }
+
+/* Modals / toasts */
+.modal-bg { position: fixed; inset: 0; background: rgba(8,14,13,.45); display: none; place-items: center; z-index: 100; padding: 20px; }
+.modal-bg.open { display: grid; }
+.modal { background: var(--surface); border-radius: 14px; border: 1px solid var(--line); width: min(620px, 100%); max-height: 85vh; overflow: auto; padding: 20px; display: grid; gap: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.modal h2 { font: 600 19px var(--f-display); margin: 0; }
+.issue { display: grid; grid-template-columns: 18px 1fr; gap: 8px; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); white-space: normal; }
+.issue .i { color: var(--err); font-weight: 700; }
+.issue.warn .i { color: var(--warn); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 9px; font-size: 13px; z-index: 200; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.show { opacity: 1; }
+
+.only-narrow { display: none; }
+@media (max-width: 1100px) { .main { grid-template-columns: 210px minmax(0, 1fr) 340px; } }
+@media (max-width: 860px) {
+  .only-narrow { display: inline-flex; }
+  .hide-narrow { display: none !important; }
+  .main { grid-template-columns: minmax(0, 1fr); }
+  .palette { position: fixed; left: 0; top: 52px; bottom: 0; width: 260px; z-index: 40; transform: translateX(-105%); transition: transform .2s; box-shadow: 4px 0 20px rgba(0,0,0,.2); }
+  .palette.open { transform: none; }
+  .insp { position: fixed; left: 0; right: 0; bottom: 0; height: 62vh; z-index: 40; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 16px 16px 0 0; transform: translateY(105%); transition: transform .2s; box-shadow: 0 -6px 24px rgba(0,0,0,.2); }
+  .insp.open { transform: none; }
+  .le { grid-template-columns: 22px 120px 1fr; } .le .ms { display: none; }
+  .brand input { width: 170px; }
+}
+</style>
+</head><body>
+<div class="app">
+  <header class="top">
+    <button class="ghost only-narrow" id="palToggle" aria-label="Components">☰</button>
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#15201f"/><circle cx="9" cy="16" r="3" fill="#3cc3b9"/><circle cx="23" cy="9" r="3" fill="#f2a24c"/><circle cx="23" cy="23" r="3" fill="#a891f2"/><path d="M9 16L23 9M9 16L23 23" stroke="#e3ebe9" stroke-width="1.5" fill="none"/></svg>
+      <div class="titles">
+        <span class="eyebrow">Pipeline builder · <span id="verLabel">draft</span></span>
+        <input id="wfName" aria-label="Workflow name" spellcheck="false">
+      </div>
+    </div>
+    <span class="saved hide-narrow" id="savedLabel"></span>
+    <span class="spacer"></span>
+    <div class="group">
+      <button class="ghost hide-narrow" id="undoBtn" title="Undo (⌘Z)">↶ Undo</button>
+      <button class="ghost hide-narrow" id="redoBtn" title="Redo (⇧⌘Z)">↷ Redo</button>
+      <button class="issues-btn" id="issuesBtn" data-n="0">✓ Valid</button>
+      <div class="menu" id="fileMenu">
+        <button id="fileBtn" aria-haspopup="true">Workflow ▾</button>
+        <div class="menu-list" role="menu">
+          <button data-act="export">Export workflow (.json)</button>
+          <button data-act="import">Import workflow…</button>
+          <button data-act="env">Export .env.example</button>
+          <button data-act="copy">Copy workflow JSON</button>
+          <hr>
+          <button data-act="pipeline">Pipeline settings</button>
+          <button data-act="theme">Toggle light / dark</button>
+          <hr>
+          <button data-act="reset" class="danger">Reset to the original pipeline</button>
+          <button data-act="blank" class="danger">Start from a blank canvas</button>
+        </div>
+      </div>
+      <a href="../" id="overviewLink" class="hide-narrow" style="font-size:13px;color:var(--muted);text-decoration:none;margin-left:4px">Overview ↗</a>
+    </div>
+  </header>
+
+  <div class="main">
+    <aside class="palette" id="palette" aria-label="Components">
+      <input id="palSearch" placeholder="Search components…" aria-label="Search components">
+      <div id="palList"></div>
+      <p class="muted" style="font-size:12px;margin:0 4px">Drag onto the canvas, or click to add. Connect a block by dragging from its right-hand dot to another block.</p>
+    </aside>
+
+    <section class="center">
+      <div class="viewport" id="viewport" aria-label="Workflow canvas">
+        <div class="world" id="world"><svg class="edges" id="edges"></svg><div id="nodes"></div></div>
+        <div class="drop-hint"></div>
+        <div class="canvas-tools">
+          <button id="zoomOut" aria-label="Zoom out">−</button>
+          <span class="zoom" id="zoomLabel">100%</span>
+          <button id="zoomIn" aria-label="Zoom in">+</button>
+          <button id="fitBtn">Fit</button>
+          <button id="tidyBtn" title="Line blocks up on the grid">Snap</button>
+        </div>
+        <div class="canvas-hint hide-narrow">Scroll to pan · <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+scroll to zoom · <kbd>Del</kbd> removes · <kbd>⌘D</kbd> duplicates</div>
+      </div>
+
+      <div class="runp" id="runp">
+        <div class="runbar">
+          <button class="ghost sm" id="runCollapse" aria-label="Collapse run panel">▾</button>
+          <b style="font:600 13px var(--f-display)">Test run</b>
+          <select id="runTrigger" aria-label="Trigger to test"></select>
+          <span class="muted hide-narrow" style="font-size:12px">lead starts at</span>
+          <select id="runStage" aria-label="Lead stage at the start"></select>
+          <div class="seg" role="group" aria-label="Run mode">
+            <button id="modeDry" aria-pressed="true" title="Outbound calls are recorded, not sent">Dry run</button>
+            <button id="modeLive" aria-pressed="false" title="Outbound calls are POSTed to the URLs in Environment">Live</button>
+          </div>
+          <button class="primary" id="runBtn">▶ Run</button>
+          <button class="ghost sm" id="runClear">Clear</button>
+          <span class="muted" id="runSummary" style="margin-left:auto;font:12px var(--f-mono)"></span>
+        </div>
+        <div class="runlog" id="runlog"><div class="empty">Pick a trigger and press Run. The trigger's sample event goes through every connected block: schemas are checked, signatures computed, conditions evaluated and every outbound request is shown exactly as it would be sent.</div></div>
+      </div>
+    </section>
+
+    <aside class="insp" id="insp" aria-label="Inspector"></aside>
+  </div>
+</div>
+
+<div class="modal-bg" id="modalBg"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileInput" accept="application/json,.json" hidden>
+
+<script>
+"use strict";
+/* ============================================================
+   Pipeline builder. Everything runs in this page: the workflow is
+   stored in this browser (localStorage), exported as JSON, and the
+   test runner executes the graph against each trigger's sample event.
+   ============================================================ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => "n_" + Math.random().toString(36).slice(2, 8);
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const pretty = (x) => JSON.stringify(x, null, 2);
+const STORE = "lead-pipeline-builder:v1";
+const NODE_W = 230, HEAD_H = 66, ROW_H = 26, GRID = 10;
+
+/* ---------------- Component catalogue ---------------- */
+const CATS = {
+  trigger: { label: "Triggers", tag: "Trigger" },
+  ai: { label: "AI agents", tag: "AI agent" },
+  logic: { label: "Logic", tag: "Logic" },
+  action: { label: "Actions", tag: "Action" },
+  redacted: { label: "Private", tag: "Private" },
+};
+const TYPE_CAT = {
+  "trigger.webhook": "trigger", "trigger.schedule": "trigger",
+  "ai.agent": "ai",
+  "logic.lead": "logic", "logic.router": "logic", "logic.filter": "logic", "logic.stage": "logic", "logic.delay": "logic", "logic.transform": "logic",
+  "action.http": "action", "action.redacted": "redacted",
+};
+const ICONS = { "trigger.webhook": "IN", "trigger.schedule": "⏱", "ai.agent": "AI", "logic.lead": "ID", "logic.router": "⑂", "logic.filter": "▽", "logic.stage": "→", "logic.delay": "⏸", "logic.transform": "{}", "action.http": "OUT", "action.redacted": "▒" };
+
+const S = {}; // JSON Schemas used by presets
+S.aop = { type: "object", required: ["event_id", "type", "platform", "handle", "conversation_id"], properties: {
+  event_id: { type: "string", minLength: 1 }, type: { enum: ["message.sent", "message.received"] },
+  platform: { enum: ["instagram", "facebook", "linkedin", "tiktok"] }, handle: { type: "string", minLength: 2 },
+  conversation_id: { type: "string" }, text: { type: "string", maxLength: 4000 }, received_at: { type: "string", format: "date-time" } } };
+S.calendly = { type: "object", required: ["event", "created_at", "payload"], properties: {
+  event: { enum: ["invitee.created", "invitee.canceled"] }, created_at: { type: "string", format: "date-time" },
+  payload: { type: "object", required: ["uri", "email", "scheduled_event"], properties: {
+    uri: { type: "string", format: "uri" }, email: { type: "string", format: "email" }, name: { type: "string" },
+    scheduled_event: { type: "object", required: ["start_time"], properties: { name: { type: "string" }, start_time: { type: "string", format: "date-time" } } },
+    tracking: { type: "object", properties: { utm_source: { type: "string" }, utm_content: { type: "string" } } } } } } };
+S.stripe = { type: "object", required: ["id", "type", "data"], properties: {
+  id: { type: "string", pattern: "^evt_" }, type: { const: "checkout.session.completed" }, livemode: { type: "boolean" },
+  data: { type: "object", required: ["object"], properties: { object: { type: "object", required: ["id", "payment_status", "client_reference_id"], properties: {
+    id: { type: "string", pattern: "^cs_" }, payment_status: { enum: ["paid", "unpaid", "no_payment_required"] },
+    amount_total: { type: "integer", minimum: 0 }, currency: { type: "string", minLength: 3, maxLength: 3 },
+    client_reference_id: { type: "string", minLength: 1 },
+    customer_details: { type: "object", properties: { email: { type: "string", format: "email" }, name: { type: "string" }, phone: { type: "string" } } } } } } } } };
+S.onboarding = { type: "object", required: ["event_id", "lead_id", "transcript"], properties: {
+  event_id: { type: "string" }, lead_id: { type: "string" }, completed_at: { type: "string", format: "date-time" },
+  transcript: { type: "array", minItems: 1, maxItems: 200, items: { type: "object", required: ["role", "text"], properties: { role: { enum: ["bot", "customer"] }, text: { type: "string" } } } } } };
+S.reply = { type: "object", required: ["message", "intent", "handoff_to_human"], additionalProperties: false, properties: {
+  message: { type: "string", minLength: 1, maxLength: 600 }, intent: { enum: ["interested", "question", "not_now", "unsubscribe"] },
+  contact: { type: "object", properties: { email: { type: "string", format: "email" }, phone: { type: "string", pattern: "^\\+?[0-9]{10,15}$" }, first_name: { type: "string", minLength: 1, maxLength: 60 } } },
+  handoff_to_human: { type: "boolean" } } };
+S.intake = { type: "object", required: ["business_name", "niche", "offer", "ideal_customer", "monthly_lead_goal", "brand_tone"], properties: {
+  business_name: { type: "string", minLength: 1 }, niche: { type: "string", minLength: 1 }, offer: { type: "string", minLength: 1 },
+  ideal_customer: { type: "string", minLength: 1 }, monthly_lead_goal: { type: "integer", minimum: 0 },
+  brand_tone: { enum: ["friendly", "premium", "direct", "playful"] }, must_avoid: { type: "array", items: { type: "string" } } } };
+S.crmEnvelope = { type: "object", required: ["event", "data", "sent_at"], properties: { event: { enum: ["contact.upsert", "conversation.log", "pipeline.stage", "email.send"] }, data: { type: "object", required: ["external_id"] }, sent_at: { type: "string", format: "date-time" } } };
+S.email = { type: "object", required: ["event", "data"], properties: { event: { const: "email.send" }, data: { type: "object", required: ["external_id", "to", "template"], properties: { to: { type: "string", format: "email" }, template: { type: "string", minLength: 1 } } } } };
+S.sms = { type: "object", required: ["to", "body", "template"], properties: { to: { type: "string", pattern: "^\\+?[0-9]{10,15}$" }, body: { type: "string", maxLength: 320 }, template: { type: "string" } } };
+
+const SAMPLES = {
+  aop: { event_id: "aop_evt_1003", type: "message.received", platform: "instagram", handle: "@coastal.fit.studio", conversation_id: "conv_ig_8841", text: "Sure, dana@coastalfit.co or 512-555-0142", received_at: "2026-12-01T15:41:09Z" },
+  calendly: { event: "invitee.created", created_at: "2026-12-01T16:05:33.000000Z", payload: { uri: "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", email: "dana@coastalfit.co", name: "Dana Ruiz", scheduled_event: { name: "Growth Call", start_time: "2026-12-03T17:00:00Z" }, tracking: { utm_source: "instagram", utm_content: "lead_7c1e5a90" } } },
+  stripe: { id: "evt_1QdXyZ2eZvKYlo2C0aBcDeFg", object: "event", type: "checkout.session.completed", created: 1796410800, livemode: false, data: { object: { id: "cs_test_a1B2c3D4e5F6g7H8", object: "checkout.session", mode: "payment", payment_status: "paid", amount_total: 199700, currency: "usd", client_reference_id: "lead_7c1e5a90", customer_details: { email: "dana@coastalfit.co", name: "Dana Ruiz", phone: "+15125550142" } } } },
+  onboarding: { event_id: "evt_onb_001", lead_id: "lead_7c1e5a90", completed_at: "2026-12-01T16:20:00Z", transcript: [
+    { role: "bot", text: "What is your business name?" }, { role: "customer", text: "Coastal Fit Studio" },
+    { role: "bot", text: "What niche or industry are you in?" }, { role: "customer", text: "Small-group fitness training" },
+    { role: "bot", text: "What is the main offer you want to sell?" }, { role: "customer", text: "An 8-week starter program, three small-group sessions a week with a coach" },
+    { role: "bot", text: "Who is your ideal customer?" }, { role: "customer", text: "Busy parents aged 30 to 45 who want to get back in shape but have little time" },
+    { role: "bot", text: "How many new leads per month would you like to get?" }, { role: "customer", text: "About 40 a month" },
+    { role: "bot", text: "Which brand tone fits you best: friendly, premium, direct or playful?" }, { role: "customer", text: "Friendly" },
+    { role: "bot", text: "Is there anything you want us to avoid?" }, { role: "customer", text: "Please avoid \"no pain no gain\" and any before/after photos" } ] },
+};
+
+const PROMPTS = {
+  setter: "You are the appointment setter for a done-for-you lead-generation service. You are replying to someone who answered our outreach on a direct message.\n\nGoal: move the conversation toward a short call with the team, one step at a time.\n\n- Keep it short, warm and human. One or two sentences, one question at a time.\n- When they show interest, ask for their best email and phone number (once).\n- Once you have an email or phone number, thank them and include the booking link you were given. Never make up a link.\n- Never invent prices, guarantees, results or timelines.\n- If they ask to stop, apologise briefly and confirm.\n\nHand off to a human (handoff_to_human = true) for anger, legal threats, spam accusations or complaints.",
+  intake: "You read the transcript of an onboarding chat between our bot and a new customer and extract their business profile.\n\n- Use only what the customer actually said.\n- monthly_lead_goal is a whole number of leads per month (0 if none).\n- brand_tone is exactly one of: friendly, premium, direct, playful.\n- must_avoid lists topics, words or claims to stay away from.",
+};
+
+const crmBody = (event, data) => ({ event, data: { external_id: "{{lead.id}}", ...data }, sent_at: "{{now}}" });
+const emailBody = (template, vars = {}) => crmBody("email.send", { to: "{{lead.email}}", template, vars: { first_name: "{{lead.first_name}}", ...vars } });
+const http = (o) => ({ target: "crm", method: "POST", urlEnv: "CRM_WEBHOOK_URL", sign: true, once: false, runIf: "", schema: null, ...o });
+
+/* Palette presets: a node type plus starting config. */
+const PRESETS = [
+  { id: "aop", type: "trigger.webhook", name: "AOP · social DMs", desc: "Instagram, Facebook, LinkedIn DMs", cfg: () => ({ method: "POST", path: "/webhooks/aop", signature: { header: "x-aop-signature", scheme: "hmac-hex", secretEnv: "AOP_SECRET" }, idempotencyKey: "event_id", schema: clone(S.aop), sample: clone(SAMPLES.aop), testStage: "OUTREACH_SENT" }) },
+  { id: "calendly", type: "trigger.webhook", name: "Calendly", desc: "Call booked or canceled", cfg: () => ({ method: "POST", path: "/webhooks/calendly", signature: { header: "calendly-webhook-signature", scheme: "t-v1", secretEnv: "CALENDLY_SIGNING_KEY" }, idempotencyKey: "payload.uri", schema: clone(S.calendly), sample: clone(SAMPLES.calendly), testStage: "CONTACT_CAPTURED" }) },
+  { id: "stripe", type: "trigger.webhook", name: "Stripe", desc: "Checkout completed", cfg: () => ({ method: "POST", path: "/webhooks/stripe", signature: { header: "stripe-signature", scheme: "t-v1", secretEnv: "STRIPE_WEBHOOK_SECRET" }, idempotencyKey: "id", schema: clone(S.stripe), sample: clone(SAMPLES.stripe), testStage: "CALL_DONE" }) },
+  { id: "onboarding", type: "trigger.webhook", name: "Onboarding chat", desc: "Intake conversation finished", cfg: () => ({ method: "POST", path: "/webhooks/onboarding", signature: { header: "x-onboarding-signature", scheme: "hmac-hex", secretEnv: "ONBOARDING_SECRET" }, idempotencyKey: "event_id", schema: clone(S.onboarding), sample: clone(SAMPLES.onboarding), testStage: "CUSTOMER" }) },
+  { id: "webhook", type: "trigger.webhook", name: "Webhook", desc: "Any platform that can POST JSON", cfg: () => ({ method: "POST", path: "/webhooks/custom", signature: { header: "x-signature", scheme: "hmac-hex", secretEnv: "CUSTOM_SECRET" }, idempotencyKey: "id", schema: { type: "object", required: ["id"], properties: { id: { type: "string" } } }, sample: { id: "evt_001" }, testStage: "OUTREACH_SENT" }) },
+  { id: "schedule", type: "trigger.schedule", name: "Schedule", desc: "Runs on a timer for every lead", cfg: () => ({ every: 1, unit: "minute", sample: { tick: "{{now}}" }, testStage: "CALL_BOOKED" }) },
+
+  { id: "setter", type: "ai.agent", name: "Reply drafter", desc: "Writes the next DM, pulls contact details", cfg: () => ({ model: "claude-sonnet-5-5", system: PROMPTS.setter, input: "{{lead.last_message}}", context: { first_name: "{{lead.first_name}}", booking_url: "{{env.CALENDLY_URL}}" }, schema: clone(S.reply), mock: { message: "Perfect, thanks Dana! Grab whatever time works for you here: https://calendly.com/your-team/growth-call", intent: "interested", contact: { email: "dana@coastalfit.co", phone: "+15125550142", first_name: "Dana" }, handoff_to_human: false }, runIf: "" }) },
+  { id: "intake", type: "ai.agent", name: "Intake extractor", desc: "Turns the onboarding chat into a profile", cfg: () => ({ model: "claude-sonnet-5-5", system: PROMPTS.intake, input: "{{trigger.transcript}}", context: {}, schema: clone(S.intake), mock: { business_name: "Coastal Fit Studio", niche: "Small-group fitness training", offer: "An 8-week starter program, three small-group sessions a week with a coach", ideal_customer: "Busy parents aged 30 to 45 who want to get back in shape but have little time", monthly_lead_goal: 40, brand_tone: "friendly", must_avoid: ["no pain no gain", "before/after photos"] }, runIf: "" }) },
+  { id: "agent", type: "ai.agent", name: "Custom agent", desc: "Your prompt, your output schema", cfg: () => ({ model: "claude-sonnet-5-5", system: "Describe what this agent does.", input: "{{trigger}}", context: {}, schema: { type: "object", required: ["summary"], properties: { summary: { type: "string" } } }, mock: { summary: "Example output" }, runIf: "" }) },
+
+  { id: "lead", type: "logic.lead", name: "Find or create lead", desc: "Match the event to a lead", cfg: () => ({ mode: "find_or_create", matchBy: "id", value: "{{trigger.lead_id}}", set: {}, runIf: "" }) },
+  { id: "router", type: "logic.router", name: "Router", desc: "Send the lead down one branch", cfg: () => ({ branches: [{ label: "Branch A", when: "" }, { label: "Branch B", when: "" }], fallback: true, runIf: "" }) },
+  { id: "filter", type: "logic.filter", name: "Filter", desc: "Stop unless a condition holds", cfg: () => ({ when: "", runIf: "" }) },
+  { id: "stage", type: "logic.stage", name: "Move stage", desc: "Advance the lead, mirrored to the CRM", cfg: () => ({ to: "REPLIED", runIf: "" }) },
+  { id: "delay", type: "logic.delay", name: "Wait", desc: "Pause for a time or until a date", cfg: () => ({ amount: 1, unit: "hour", relation: "after", anchor: "", runIf: "" }) },
+  { id: "transform", type: "logic.transform", name: "Transform", desc: "Map fields into a new shape", cfg: () => ({ mapping: { full_name: "{{lead.first_name}}" }, runIf: "" }) },
+
+  { id: "crm_upsert", type: "action.http", name: "CRM · upsert contact", desc: "Create or update the contact", cfg: () => http({ body: crmBody("contact.upsert", { first_name: "{{lead.first_name}}", email: "{{lead.email}}", phone: "{{lead.phone}}", stage: "{{lead.stage}}", source: "{{lead.platform}}" }), schema: clone(S.crmEnvelope) }) },
+  { id: "crm_email", type: "action.http", name: "CRM · send email", desc: "Template email through the CRM", cfg: () => http({ body: emailBody("template-name"), schema: clone(S.email), once: true, runIf: "{{lead.email}} exists" }) },
+  { id: "crm_log", type: "action.http", name: "CRM · log conversation", desc: "Append messages to the contact", cfg: () => http({ body: crmBody("conversation.log", { inbound: "{{trigger.text}}", outbound: null }), schema: clone(S.crmEnvelope) }) },
+  { id: "sms", type: "action.http", name: "SMS", desc: "Text through the SMS provider", cfg: () => http({ target: "sms", urlEnv: "SMS_WEBHOOK_URL", body: { to: "{{lead.phone}}", body: "Hi {{lead.first_name}}, …", external_id: "{{lead.id}}", template: "custom" }, schema: clone(S.sms), once: true, runIf: "{{lead.phone}} exists && {{lead.sms_opt_out}} != true" }) },
+  { id: "dm", type: "action.http", name: "AOP · send DM", desc: "Reply on the social platform", cfg: () => http({ target: "aop", urlEnv: "AOP_WEBHOOK_URL", body: { action: "send_message", conversation_id: "{{lead.conversation_id}}", platform: "{{lead.platform}}", text: "…" } }) },
+  { id: "http", type: "action.http", name: "HTTP request", desc: "POST JSON to any URL", cfg: () => http({ target: "custom", urlEnv: "CUSTOM_WEBHOOK_URL", body: { lead_id: "{{lead.id}}" } }) },
+  { id: "builder", type: "action.redacted", name: "Account builder", desc: "Private: builds the client account", cfg: () => ({ note: "The account builder is private. The pipeline hands it the intake profile and the lead; what it builds is not part of this showcase.", runIf: "" }) },
+];
+const PRESET = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
+
+/* ---------------- Default workflow: the real pipeline ---------------- */
+const DEFAULT_STAGES = {
+  order: ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CALL_DONE", "CUSTOMER", "ONBOARDED"],
+  allowed: { OUTREACH_SENT: ["REPLIED"], REPLIED: ["CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER"], CONTACT_CAPTURED: ["CALL_BOOKED", "CUSTOMER"], CALL_BOOKED: ["CALL_DONE", "CUSTOMER"], CALL_DONE: ["CUSTOMER"], CUSTOMER: ["ONBOARDED"], ONBOARDED: [] },
+};
+const DEFAULT_ENV = [
+  { key: "PUBLIC_URL", value: "http://localhost:8787", secret: false },
+  { key: "CRM_WEBHOOK_URL", value: "", secret: false },
+  { key: "AOP_WEBHOOK_URL", value: "", secret: false },
+  { key: "SMS_WEBHOOK_URL", value: "", secret: false },
+  { key: "OUTBOUND_SIGNING_SECRET", value: "dev-outbound-secret", secret: true },
+  { key: "AOP_SECRET", value: "dev-aop-secret", secret: true },
+  { key: "CALENDLY_SIGNING_KEY", value: "dev-calendly-key", secret: true },
+  { key: "STRIPE_WEBHOOK_SECRET", value: "whsec_dev", secret: true },
+  { key: "ONBOARDING_SECRET", value: "dev-onboarding-secret", secret: true },
+  { key: "CALENDLY_URL", value: "https://calendly.com/your-team/growth-call", secret: false },
+  { key: "AI_MODEL", value: "claude-sonnet-5-5", secret: false },
+];
+
+function defaultWorkflow() {
+  const nodes = [], edges = [];
+  const C = (c) => 40 + c * 290;
+  const N = (id, preset, c, y, name, over = {}, key) => {
+    const p = PRESET[preset];
+    nodes.push({ id, type: p.type, x: C(c), y, name: name || p.name, key: key || slug(name || p.name), notes: "", config: { ...p.cfg(), ...over } });
+  };
+  const E = (from, to, port = 0) => edges.push({ id: "e_" + from + "_" + to + "_" + port, from, port, to });
+
+  // Lane 1: social DMs
+  N("aop", "aop", 0, 130, "AOP · social DMs");
+  N("lead_aop", "lead", 1, 130, "Find or create lead", { matchBy: "handle", value: "{{trigger.handle}}", set: { platform: "{{trigger.platform}}", conversation_id: "{{trigger.conversation_id}}", last_message: "{{trigger.text}}" } });
+  N("route_aop", "router", 2, 117, "Inbound or outbound?", { branches: [{ label: "Reply received", when: '{{trigger.type}} == "message.received"' }, { label: "Opener sent", when: '{{trigger.type}} == "message.sent"' }], fallback: false });
+  N("draft", "setter", 3, 60, "Reply drafter", {}, "draft_reply");
+  N("log_opener", "crm_log", 3, 230, "CRM · log opener", { body: crmBody("conversation.log", { inbound: null, outbound: "{{trigger.text}}" }) });
+  N("send_dm", "dm", 4, 0, "AOP · send reply", { body: { action: "send_message", conversation_id: "{{lead.conversation_id}}", platform: "{{lead.platform}}", text: "{{steps.draft_reply.message}}" }, runIf: "{{steps.draft_reply.handoff_to_human}} == false" });
+  N("stage_replied", "stage", 4, 110, "Stage → Replied", { to: "REPLIED" });
+  N("contact_router", "router", 5, 97, "Contact shared?", { branches: [{ label: "Shared email or phone", when: "{{steps.draft_reply.contact.email}} exists || {{steps.draft_reply.contact.phone}} exists" }, { label: "Asked to stop", when: '{{steps.draft_reply.intent}} == "unsubscribe"' }], fallback: true });
+  N("save_contact", "lead", 6, 40, "Save contact details", { mode: "update", matchBy: "id", value: "{{lead.id}}", set: { email: "{{steps.draft_reply.contact.email}}", phone: "{{steps.draft_reply.contact.phone}}", first_name: "{{steps.draft_reply.contact.first_name}}" } });
+  N("opt_out", "lead", 6, 170, "Mark opted out", { mode: "update", matchBy: "id", value: "{{lead.id}}", set: { dm_opt_out: true, sms_opt_out: true } });
+  N("stage_cc", "stage", 7, 40, "Stage → Contact captured", { to: "CONTACT_CAPTURED" });
+  N("crm_upsert", "crm_upsert", 8, 40, "CRM · upsert contact");
+
+  // Lane 2: Calendly
+  N("cal", "calendly", 0, 420, "Calendly");
+  N("lead_cal", "lead", 1, 420, "Match booking to lead", { matchBy: "id", value: "{{trigger.payload.tracking.utm_content}}", set: { email: "{{trigger.payload.email}}", call_at: "{{trigger.payload.scheduled_event.start_time}}", call_booked_at: "{{now}}" } });
+  N("route_cal", "router", 2, 407, "Booked or canceled?", { branches: [{ label: "Booked", when: '{{trigger.event}} == "invitee.created"' }, { label: "Canceled", when: '{{trigger.event}} == "invitee.canceled"' }], fallback: false });
+  N("stage_booked", "stage", 3, 380, "Stage → Call booked", { to: "CALL_BOOKED" });
+  N("email_booked", "crm_email", 4, 380, "Email · booking confirmed", { body: emailBody("booking-confirmed", { call_at: "{{lead.call_at}}" }) });
+  N("email_rebook", "crm_email", 3, 490, "Email · rebook link", { body: emailBody("rebook-link", { booking_url: "{{env.CALENDLY_URL}}" }), once: false });
+
+  // Lane 3: timed sequences
+  N("tick", "schedule", 0, 690, "Every minute");
+  N("route_seq", "router", 1, 664, "Where is the lead?", { branches: [{ label: "Call booked", when: '{{lead.stage}} == "CALL_BOOKED"' }, { label: "Call done", when: '{{lead.stage}} == "CALL_DONE"' }, { label: "Customer", when: '{{lead.stage}} == "CUSTOMER" || {{lead.stage}} == "ONBOARDED"' }], fallback: false });
+  N("wait_24", "delay", 2, 600, "Until 24h before call", { amount: 24, unit: "hour", relation: "before", anchor: "{{lead.call_at}}" });
+  N("email_24", "crm_email", 3, 600, "Email · reminder 24h", { body: emailBody("reminder-24h", { call_at: "{{lead.call_at}}" }) });
+  N("wait_1", "delay", 4, 600, "Until 1h before call", { amount: 1, unit: "hour", relation: "before", anchor: "{{lead.call_at}}" });
+  N("email_1", "crm_email", 5, 560, "Email · reminder 1h", { body: emailBody("reminder-1h", { call_at: "{{lead.call_at}}" }) });
+  N("sms_1", "sms", 5, 650, "SMS · reminder 1h", { body: { to: "{{lead.phone}}", body: "Hi {{lead.first_name}}, quick reminder: our call starts in an hour. Reply STOP to opt out.", external_id: "{{lead.id}}", template: "reminder-1h" } });
+  N("wait_done", "delay", 6, 600, "45 min after call starts", { amount: 45, unit: "minute", relation: "after", anchor: "{{lead.call_at}}" });
+  N("stage_done", "stage", 7, 600, "Stage → Call done", { to: "CALL_DONE" });
+  N("email_fu", "crm_email", 8, 680, "Email · post-call follow-ups", { body: emailBody("post-call-day-1") }, "post_call");
+  N("wait_2d", "delay", 2, 790, "2 days after purchase", { amount: 2, unit: "day", relation: "after", anchor: "{{lead.customer_at}}" });
+  N("email_checkin", "crm_email", 3, 790, "Email · welcome check-in", { body: emailBody("welcome-check-in") });
+
+  // Lane 4: Stripe
+  N("stripe", "stripe", 0, 930, "Stripe");
+  N("paid_only", "filter", 1, 930, "Paid checkouts only", { when: '{{trigger.data.object.payment_status}} == "paid"' });
+  N("lead_stripe", "lead", 2, 930, "Match payment to lead", { mode: "find", matchBy: "id", value: "{{trigger.data.object.client_reference_id}}", set: { email: "{{trigger.data.object.customer_details.email}}", phone: "{{trigger.data.object.customer_details.phone}}", amount_paid: "{{trigger.data.object.amount_total}}", customer_at: "{{now}}" } });
+  N("stage_customer", "stage", 3, 930, "Stage → Customer", { to: "CUSTOMER" });
+  N("email_welcome", "crm_email", 4, 930, "Email · start onboarding", { body: emailBody("welcome-start-onboarding", { onboarding_url: "{{env.PUBLIC_URL}}/onboard/{{lead.id}}" }) });
+  N("sms_welcome", "sms", 4, 1020, "SMS · welcome", { body: { to: "{{lead.phone}}", body: "Welcome aboard, {{lead.first_name}}! Check your email for your setup link. Reply STOP to opt out.", external_id: "{{lead.id}}", template: "welcome" } });
+
+  // Lane 5: onboarding
+  N("onb", "onboarding", 0, 1140, "Onboarding chat");
+  N("lead_onb", "lead", 1, 1140, "Match chat to lead", { mode: "find", matchBy: "id", value: "{{trigger.lead_id}}", set: {} });
+  N("intake", "intake", 2, 1140, "Intake extractor", {}, "intake");
+  N("builder", "builder", 3, 1140, "Account builder");
+  N("stage_onb", "stage", 4, 1140, "Stage → Onboarded", { to: "ONBOARDED" });
+  N("crm_profile", "crm_upsert", 5, 1140, "CRM · save profile", { body: crmBody("contact.upsert", { business_name: "{{steps.intake.business_name}}", niche: "{{steps.intake.niche}}", monthly_lead_goal: "{{steps.intake.monthly_lead_goal}}", brand_tone: "{{steps.intake.brand_tone}}", stage: "{{lead.stage}}" }) });
+
+  E("aop", "lead_aop"); E("lead_aop", "route_aop"); E("route_aop", "draft", 0); E("route_aop", "log_opener", 1);
+  E("draft", "send_dm"); E("draft", "stage_replied"); E("stage_replied", "contact_router");
+  E("contact_router", "save_contact", 0); E("contact_router", "opt_out", 1); E("save_contact", "stage_cc"); E("stage_cc", "crm_upsert");
+  E("cal", "lead_cal"); E("lead_cal", "route_cal"); E("route_cal", "stage_booked", 0); E("route_cal", "email_rebook", 1); E("stage_booked", "email_booked");
+  E("tick", "route_seq"); E("route_seq", "wait_24", 0); E("wait_24", "email_24"); E("email_24", "wait_1"); E("wait_1", "email_1"); E("wait_1", "sms_1");
+  E("email_1", "wait_done"); E("wait_done", "stage_done"); E("stage_done", "email_fu"); E("route_seq", "email_fu", 1); E("route_seq", "wait_2d", 2); E("wait_2d", "email_checkin");
+  E("stripe", "paid_only"); E("paid_only", "lead_stripe"); E("lead_stripe", "stage_customer"); E("stage_customer", "email_welcome"); E("stage_customer", "sms_welcome");
+  E("onb", "lead_onb"); E("lead_onb", "intake"); E("intake", "builder"); E("builder", "stage_onb"); E("stage_onb", "crm_profile");
+
+  return {
+    version: 1,
+    meta: { name: "Multiagent sales pipeline", description: "Cold DM to onboarded customer across social DMs, CRM, email, SMS, Calendly and Stripe.", revision: 1 },
+    env: clone(DEFAULT_ENV), stages: clone(DEFAULT_STAGES), nodes, edges,
+  };
+}
+function blankWorkflow() {
+  return { version: 1, meta: { name: "Untitled pipeline", description: "", revision: 1 }, env: clone(DEFAULT_ENV), stages: clone(DEFAULT_STAGES), nodes: [], edges: [] };
+}
+
+/* ---------------- State, persistence, history ---------------- */
+let wf, view = { x: 40, y: 40, k: 1 }, sel = null, tab = {};
+let runMode = "dry", lastRun = null, runStatus = {}, hotEdges = new Set(), running = false;
+const jsonDrafts = {}; // nodeId|field -> { text, error } while a JSON box doesn't parse
+let history = [], hIdx = -1, savedAt = null;
+
+function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40) || "step"; }
+function uniqueKey(base, exceptId) { let k = slug(base), i = 2; const used = new Set(wf.nodes.filter((n) => n.id !== exceptId).map((n) => n.key)); while (used.has(k)) k = slug(base) + "_" + i++; return k; }
+const snap = () => JSON.stringify(wf);
+function commit() {
+  const s = snap();
+  if (history[hIdx] === s) return;
+  history = history.slice(0, hIdx + 1); history.push(s); if (history.length > 120) history.shift(); hIdx = history.length - 1;
+  save(); updateTop();
+}
+let saveT;
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify({ wf, view })); savedAt = new Date(); updateTop(); } catch (e) { toast("Couldn't save in this browser: " + e.message); } }, 250);
+}
+function flushPending() { if (commitT) { clearTimeout(commitT); commitT = null; commit(); } }
+function undo() { flushPending(); if (hIdx <= 0) return; hIdx--; wf = JSON.parse(history[hIdx]); afterLoad(); }
+function redo() { flushPending(); if (hIdx >= history.length - 1) return; hIdx++; wf = JSON.parse(history[hIdx]); afterLoad(); }
+function afterLoad() { for (const k of Object.keys(jsonDrafts)) delete jsonDrafts[k]; if (sel && sel.kind === "node" && !node(sel.id)) sel = null; if (sel && sel.kind === "edge" && !wf.edges.find((e) => e.id === sel.id)) sel = null; save(); renderAll(); }
+function load() {
+  try { const raw = localStorage.getItem(STORE); if (raw) { const d = JSON.parse(raw); if (d.wf && Array.isArray(d.wf.nodes)) { wf = d.wf; if (d.view) view = d.view; return true; } } } catch {}
+  wf = defaultWorkflow(); return false;
+}
+
+const node = (id) => wf.nodes.find((n) => n.id === id);
+const cat = (n) => TYPE_CAT[n.type];
+const isTrigger = (n) => cat(n) === "trigger";
+const envMap = () => Object.fromEntries(wf.env.map((e) => [e.key, e.value]));
+
+/* ---------------- Tiny JSON Schema validator (draft-07 subset) ---------------- */
+const typeOf = (v) => v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
+const FORMATS = {
+  email: (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s),
+  "date-time": (s) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(s) && !isNaN(Date.parse(s)),
+  uri: (s) => /^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(s),
+};
+function validate(schema, v, path = "$", errs = []) {
+  if (!schema || typeof schema !== "object" || errs.length > 30) return errs;
+  if ("const" in schema && JSON.stringify(v) !== JSON.stringify(schema.const)) errs.push(`${path} must be ${JSON.stringify(schema.const)}`);
+  if (schema.enum && !schema.enum.some((e) => JSON.stringify(e) === JSON.stringify(v))) errs.push(`${path} must be one of ${schema.enum.map((e) => JSON.stringify(e)).join(", ")} (got ${JSON.stringify(v)})`);
+  if (schema.type) {
+    const want = [].concat(schema.type), got = typeOf(v);
+    if (!want.some((t) => t === got || (t === "number" && got === "integer"))) { errs.push(`${path} should be ${want.join(" or ")}, got ${got}`); return errs; }
+  }
+  if (typeof v === "string") {
+    if (schema.minLength != null && v.length < schema.minLength) errs.push(`${path} is shorter than ${schema.minLength}`);
+    if (schema.maxLength != null && v.length > schema.maxLength) errs.push(`${path} is longer than ${schema.maxLength}`);
+    if (schema.pattern) { try { if (!new RegExp(schema.pattern).test(v)) errs.push(`${path} doesn't match /${schema.pattern}/`); } catch { errs.push(`${path}: bad pattern in schema`); } }
+    if (schema.format && FORMATS[schema.format] && !FORMATS[schema.format](v)) errs.push(`${path} isn't a valid ${schema.format}`);
+  }
+  if (typeof v === "number") {
+    if (schema.minimum != null && v < schema.minimum) errs.push(`${path} is below ${schema.minimum}`);
+    if (schema.maximum != null && v > schema.maximum) errs.push(`${path} is above ${schema.maximum}`);
+  }
+  if (Array.isArray(v)) {
+    if (schema.minItems != null && v.length < schema.minItems) errs.push(`${path} needs at least ${schema.minItems} items`);
+    if (schema.maxItems != null && v.length > schema.maxItems) errs.push(`${path} allows at most ${schema.maxItems} items`);
+    if (schema.items) v.forEach((x, i) => validate(schema.items, x, `${path}[${i}]`, errs));
+  }
+  if (typeOf(v) === "object") {
+    for (const k of schema.required || []) if (!(k in v) || v[k] === undefined) errs.push(`${path}.${k} is required`);
+    const props = schema.properties || {};
+    for (const [k, sub] of Object.entries(props)) if (k in v && v[k] !== undefined) validate(sub, v[k], `${path}.${k}`, errs);
+    if (schema.additionalProperties === false) for (const k of Object.keys(v)) if (!(k in props)) errs.push(`${path}.${k} isn't allowed`);
+  }
+  return errs;
+}
+const KNOWN_TYPES = new Set(["object", "array", "string", "number", "integer", "boolean", "null"]);
+function checkSchema(s, path = "schema", out = []) {
+  if (s === null || typeof s !== "object" || Array.isArray(s)) { out.push(`${path} must be an object`); return out; }
+  for (const t of [].concat(s.type || [])) if (!KNOWN_TYPES.has(t)) out.push(`${path}.type "${t}" isn't a JSON Schema type`);
+  if (s.required && !Array.isArray(s.required)) out.push(`${path}.required must be an array`);
+  if (s.enum && !Array.isArray(s.enum)) out.push(`${path}.enum must be an array`);
+  if (s.pattern) { try { new RegExp(s.pattern); } catch { out.push(`${path}.pattern isn't a valid regex`); } }
+  if (s.properties) for (const [k, v] of Object.entries(s.properties)) checkSchema(v, `${path}.properties.${k}`, out);
+  if (s.items) checkSchema(s.items, `${path}.items`, out);
+  return out;
+}
+function inferSchema(v) {
+  const t = typeOf(v);
+  if (t === "object") return { type: "object", required: Object.keys(v), properties: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, inferSchema(x)])) };
+  if (t === "array") return { type: "array", items: v.length ? inferSchema(v[0]) : {} };
+  if (t === "string") { for (const f of ["date-time", "email", "uri"]) if (FORMATS[f](v)) return { type: "string", format: f }; return { type: "string" }; }
+  return { type: t };
+}
+
+/* ---------------- Templates and conditions ---------------- */
+function getPath(obj, path) {
+  if (!path) return undefined;
+  return path.replace(/\[(\d+)\]/g, ".$1").split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+const TPL = /\{\{\s*([\w.\[\]-]+)\s*\}\}/g;
+function resolve(v, ctx) {
+  if (typeof v === "string") {
+    const whole = v.match(/^\{\{\s*([\w.\[\]-]+)\s*\}\}$/);
+    if (whole) return getPath(ctx, whole[1]);
+    return v.replace(TPL, (_, p) => { const x = getPath(ctx, p); return x == null ? "" : typeof x === "object" ? JSON.stringify(x) : String(x); });
+  }
+  if (Array.isArray(v)) return v.map((x) => resolve(x, ctx));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x, ctx)]));
+  return v;
+}
+function literal(s, ctx) {
+  s = s.trim();
+  if (/^\{\{.*\}\}$/.test(s)) return resolve(s, ctx);
+  try { return JSON.parse(s); } catch { return resolve(s, ctx); }
+}
+function evalCond(expr, ctx) {
+  if (!expr || !expr.trim()) return { ok: true, text: "(always)" };
+  const ors = expr.split(/\s*\|\|\s*/);
+  const parts = [];
+  const result = ors.some((orPart) => orPart.split(/\s*&&\s*/).every((clause) => {
+    let m = clause.match(/^(.*?)\s+(exists|is empty)$/);
+    let r;
+    if (m) { const v = literal(m[1], ctx); const empty = v == null || v === "" || (Array.isArray(v) && !v.length); r = m[2] === "exists" ? !empty : empty; parts.push(`${m[1].trim()} → ${JSON.stringify(v ?? null)} ${m[2]}: ${r}`); return r; }
+    m = clause.match(/^(.*?)\s+(==|!=|>=|<=|>|<|contains)\s+(.*)$/);
+    if (!m) { const v = literal(clause, ctx); r = !!v; parts.push(`${clause} → ${r}`); return r; }
+    const a = literal(m[1], ctx), b = literal(m[3], ctx);
+    switch (m[2]) {
+      case "==": r = a == b || JSON.stringify(a) === JSON.stringify(b); break;
+      case "!=": r = !(a == b || JSON.stringify(a) === JSON.stringify(b)); break;
+      case ">": r = Number(a) > Number(b); break; case "<": r = Number(a) < Number(b); break;
+      case ">=": r = Number(a) >= Number(b); break; case "<=": r = Number(a) <= Number(b); break;
+      case "contains": r = Array.isArray(a) ? a.includes(b) : String(a ?? "").includes(String(b)); break;
+    }
+    parts.push(`${JSON.stringify(a ?? null)} ${m[2]} ${JSON.stringify(b ?? null)}: ${r}`);
+    return r;
+  }));
+  return { ok: result, text: parts.join("; ") };
+}
+function condSyntax(expr) {
+  if (!expr || !expr.trim()) return null;
+  for (const clause of expr.split(/\s*(?:\|\||&&)\s*/)) {
+    if (!clause.trim()) return "empty clause next to && or ||";
+    if (/^(.*?)\s+(exists|is empty)$/.test(clause) || /^(.*?)\s+(==|!=|>=|<=|>|<|contains)\s+(.+)$/.test(clause)) continue;
+    if (/^\{\{[^}]+\}\}$/.test(clause.trim())) continue;
+    return `can't read "${clause}". Use e.g. {{lead.stage}} == "CALL_BOOKED"`;
+  }
+  const opens = (expr.match(/\{\{/g) || []).length, closes = (expr.match(/\}\}/g) || []).length;
+  if (opens !== closes) return "unbalanced {{ }}";
+  return null;
+}
+
+/* ---------------- Crypto (real HMAC signatures) ---------------- */
+const enc = (s) => new TextEncoder().encode(s);
+async function hmacHex(secret, msg) {
+  if (!crypto.subtle) return "(signing needs https)";
+  const k = await crypto.subtle.importKey("raw", enc(secret || ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, enc(msg)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function signBody(scheme, secret, body) {
+  if (scheme === "none") return null;
+  if (scheme === "t-v1") { const t = Math.floor(Date.now() / 1000); return `t=${t},v1=${await hmacHex(secret, `${t}.${body}`)}`; }
+  return await hmacHex(secret, body);
+}
+const SCHEMES = { "hmac-hex": "HMAC-SHA256 of the raw body, hex", "t-v1": "t=timestamp,v1=HMAC-SHA256(t.body) (Stripe / Calendly)", none: "No signature (not recommended)" };
+
+/* ---------------- Graph helpers ---------------- */
+function outPorts(n) {
+  if (n.type === "logic.router") { const ps = n.config.branches.map((b, i) => ({ i, label: b.label || `Branch ${i + 1}` })); if (n.config.fallback) ps.push({ i: ps.length, label: "Otherwise", else: true }); return ps; }
+  if (n.type === "logic.filter") return [{ i: 0 }];
+  return [{ i: 0 }];
+}
+function nodeH(n) { return n.type === "logic.router" ? HEAD_H + outPorts(n).length * ROW_H + 6 : HEAD_H; }
+function portPos(n, kind, i = 0) {
+  if (kind === "in") return { x: n.x, y: n.y + HEAD_H / 2 };
+  if (n.type === "logic.router") return { x: n.x + NODE_W, y: n.y + HEAD_H + 3 + i * ROW_H + ROW_H / 2 };
+  return { x: n.x + NODE_W, y: n.y + HEAD_H / 2 };
+}
+function edgePath(a, b) {
+  const dx = Math.max(50, Math.abs(b.x - a.x) * 0.5);
+  if (b.x < a.x + 20) { const dy = Math.max(60, Math.abs(b.y - a.y) * 0.4); return `M${a.x},${a.y} C${a.x + 80},${a.y} ${a.x + 80},${a.y + (b.y >= a.y ? dy : -dy)} ${(a.x + b.x) / 2},${(a.y + b.y) / 2} S${b.x - 80},${b.y} ${b.x},${b.y}`; }
+  return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
+}
+function upstreamTriggers(id, seen = new Set()) {
+  if (seen.has(id)) return []; seen.add(id);
+  const n = node(id); if (!n) return [];
+  if (isTrigger(n)) return [n];
+  return wf.edges.filter((e) => e.to === id).flatMap((e) => upstreamTriggers(e.from, seen));
+}
+function upstreamSteps(id, seen = new Set()) {
+  if (seen.has(id)) return []; seen.add(id);
+  return wf.edges.filter((e) => e.to === id).flatMap((e) => { const n = node(e.from); return n ? [n, ...upstreamSteps(n.id, seen)] : []; });
+}
+function hasCycle() {
+  const state = {}; const adj = {};
+  wf.edges.forEach((e) => (adj[e.from] ||= []).push(e.to));
+  const dfs = (u) => { state[u] = 1; for (const v of adj[u] || []) { if (state[v] === 1) return true; if (!state[v] && dfs(v)) return true; } state[u] = 2; return false; };
+  return wf.nodes.some((n) => !state[n.id] && dfs(n.id));
+}
+
+/* ---------------- Validation ---------------- */
+function nodeIssues(n) {
+  const out = [], c = n.config, env = envMap();
+  const err = (m) => out.push({ level: "error", msg: m }), warn = (m) => out.push({ level: "warn", msg: m });
+  for (const k of Object.keys(jsonDrafts)) if (k.startsWith(n.id + "|") && jsonDrafts[k].error) err(`${k.split("|")[1]}: invalid JSON (${jsonDrafts[k].error})`);
+  const incoming = wf.edges.filter((e) => e.to === n.id).length, outgoing = wf.edges.filter((e) => e.from === n.id).length;
+  if (isTrigger(n)) {
+    if (!outgoing) warn("Trigger isn't connected to anything");
+    if (n.type === "trigger.webhook") {
+      if (!/^\/[\w\-/]*$/.test(c.path || "")) err("Path must start with / and use letters, numbers, - or _");
+      const dup = wf.nodes.find((m) => m !== n && m.type === "trigger.webhook" && m.config.path === c.path);
+      if (dup) err(`Path ${c.path} is also used by "${dup.name}"`);
+      if (c.signature.scheme !== "none") {
+        if (!c.signature.header) err("Signature header is empty");
+        if (!c.signature.secretEnv) err("Pick the environment variable holding the signing secret");
+        else if (!(c.signature.secretEnv in env)) err(`${c.signature.secretEnv} isn't defined in Environment`);
+      } else warn("Unsigned webhook: anyone who finds the URL can post to it");
+      if (c.schema) { const se = checkSchema(c.schema); se.forEach((m) => err(m)); if (!se.length) { const ve = validate(c.schema, c.sample); if (ve.length) warn(`Sample event fails its schema: ${ve[0]}${ve.length > 1 ? ` (+${ve.length - 1})` : ""}`); } }
+    }
+  } else {
+    if (!incoming) warn("Nothing leads into this block, so it never runs");
+    if (c.runIf) { const e = condSyntax(c.runIf); if (e) err(`Run-if: ${e}`); }
+  }
+  if (n.type === "logic.router") {
+    if (!c.branches.length) err("Router needs at least one branch");
+    c.branches.forEach((b, i) => { if (!b.when.trim()) err(`Branch "${b.label || i + 1}" has no condition`); else { const e = condSyntax(b.when); if (e) err(`Branch "${b.label}": ${e}`); } });
+    outPorts(n).forEach((p) => { if (!wf.edges.some((e) => e.from === n.id && e.port === p.i)) warn(`Branch "${p.label}" goes nowhere`); });
+  }
+  if (n.type === "logic.filter") { if (!c.when.trim()) err("Filter has no condition"); else { const e = condSyntax(c.when); if (e) err(e); } }
+  if (n.type === "logic.stage" && !wf.stages.order.includes(c.to)) err(`Stage ${c.to} no longer exists`);
+  if (n.type === "logic.lead" && c.mode !== "update" && !c.value) err("Set the value to match on");
+  if (n.type === "ai.agent") {
+    if (!c.system.trim()) warn("Agent has no instructions");
+    const se = checkSchema(c.schema); se.forEach((m) => err(m));
+    if (!se.length) { const ve = validate(c.schema, c.mock); if (ve.length) warn(`Test output fails the output schema: ${ve[0]}`); }
+  }
+  if (n.type === "action.http") {
+    if (!c.urlEnv) err("Pick the environment variable with the destination URL");
+    else if (!(c.urlEnv in env)) err(`${c.urlEnv} isn't defined in Environment`);
+    if (c.schema) checkSchema(c.schema).forEach((m) => err(m));
+    if (c.sign && !("OUTBOUND_SIGNING_SECRET" in env)) err("Signing is on but OUTBOUND_SIGNING_SECRET isn't defined");
+  }
+  if (n.type === "logic.delay" && !(c.amount >= 0)) err("Wait amount must be 0 or more");
+  return out;
+}
+function allIssues() {
+  const list = [];
+  wf.nodes.forEach((n) => nodeIssues(n).forEach((i) => list.push({ ...i, node: n })));
+  if (!wf.nodes.some(isTrigger)) list.push({ level: "warn", msg: "The workflow has no trigger, so nothing starts it" });
+  if (hasCycle()) list.push({ level: "error", msg: "The workflow has a loop. A lead could cycle forever; break the loop" });
+  return list;
+}
+
+/* ---------------- Rendering: canvas ---------------- */
+const vp = $("#viewport"), world = $("#world"), nodesEl = $("#nodes"), edgesEl = $("#edges");
+function applyView() { world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`; vp.style.backgroundSize = `${20 * view.k}px ${20 * view.k}px`; vp.style.backgroundPosition = `${view.x}px ${view.y}px`; $("#zoomLabel").textContent = Math.round(view.k * 100) + "%"; }
+function subtitle(n) {
+  const c = n.config;
+  switch (n.type) {
+    case "trigger.webhook": return `${c.method} ${c.path}`;
+    case "trigger.schedule": return `every ${c.every} ${c.unit}${c.every == 1 ? "" : "s"}`;
+    case "logic.lead": return c.mode === "update" ? `update ${Object.keys(c.set || {}).join(", ") || "fields"}` : `${c.mode === "find" ? "find" : "find/create"} by ${c.matchBy}`;
+    case "logic.router": return `${c.branches.length} branch${c.branches.length === 1 ? "" : "es"}${c.fallback ? " + otherwise" : ""}`;
+    case "logic.filter": return c.when ? c.when.replace(TPL, "$1") : "no condition";
+    case "logic.stage": return `→ ${c.to}`;
+    case "logic.delay": return `${c.amount} ${c.unit}${c.amount == 1 ? "" : "s"} ${c.relation}${c.anchor ? " " + c.anchor.replace(TPL, "$1") : " previous step"}`;
+    case "logic.transform": return `${Object.keys(c.mapping || {}).length} fields → steps.${n.key}`;
+    case "ai.agent": return `${c.model} → steps.${n.key}`;
+    case "action.http": { const b = c.body || {}; const ev = b.event || b.action || (b.template ? "sms" : ""); const tpl = b.data?.template || b.template; return [ev, tpl].filter(Boolean).join(" · ") || `${c.method} ${c.urlEnv}`; }
+    case "action.redacted": return "private · hand-off only";
+  }
+  return "";
+}
+const RUN_MARK = { ok: "✓", error: "✕", skip: "–", stop: "■", running: "…", warn: "!" };
+let issueCache = new Map();
+function renderNodes() {
+  issueCache = new Map(wf.nodes.map((n) => [n.id, nodeIssues(n)]));
+  nodesEl.innerHTML = wf.nodes.map((n) => {
+    const ct = cat(n), errs = issueCache.get(n.id).filter((i) => i.level === "error").length, rs = runStatus[n.id];
+    const rows = n.type === "logic.router" ? `<div class="rows">${outPorts(n).map((p) => `<div class="brow ${p.else ? "else" : ""}"><span>${esc(p.label)}</span></div>`).join("")}</div>` : "";
+    const ports = (isTrigger(n) ? "" : `<div class="port in" style="left:0;top:${HEAD_H / 2}px"></div>`) +
+      outPorts(n).map((p) => { const pp = portPos(n, "out", p.i); return `<div class="port out" data-port="${p.i}" style="left:${NODE_W}px;top:${pp.y - n.y}px" title="Drag to connect"></div>`; }).join("");
+    return `<div class="node c-${ct} ${sel?.kind === "node" && sel.id === n.id ? "sel" : ""} ${rs ? "run-" + rs : ""}" data-id="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;height:${nodeH(n)}px" tabindex="0" role="button" aria-label="${esc(CATS[ct].tag + ": " + n.name)}">
+      <div class="head"><span class="ic">${ICONS[n.type]}</span><span class="nm">${esc(n.name)}</span>${errs ? `<span class="badge" title="${errs} problem(s)">${errs}</span>` : rs ? `<span class="runst">${RUN_MARK[rs]}</span>` : "<span></span>"}<span class="sb">${esc(subtitle(n))}</span></div>${rows}${ports}</div>`;
+  }).join("");
+  renderEdges();
+}
+function renderEdges(temp) {
+  let h = "";
+  for (const e of wf.edges) {
+    const a = node(e.from), b = node(e.to); if (!a || !b) continue;
+    const p1 = portPos(a, "out", e.port), p2 = portPos(b, "in"), d = edgePath(p1, p2);
+    const isSel = sel?.kind === "edge" && sel.id === e.id;
+    h += `<g class="edge-g ${isSel ? "sel" : ""} ${hotEdges.has(e.id) ? "hot" : ""}" data-edge="${esc(e.id)}"><path class="edge" d="${d}"/><path class="edge-hit" d="${d}"/>`;
+    if (isSel) { const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2; h += `<g class="edge-x" data-del-edge="${esc(e.id)}" transform="translate(${mx},${my})"><circle r="10"/><path d="M-4,-4L4,4M4,-4L-4,4"/></g>`; }
+    h += `</g>`;
+  }
+  if (temp) h += `<path class="edge temp" d="${edgePath(temp.a, temp.b)}"/>`;
+  edgesEl.innerHTML = h;
+}
+function fit() {
+  if (!wf.nodes.length) { view = { x: 60, y: 60, k: 1 }; applyView(); return; }
+  const r = vp.getBoundingClientRect();
+  const minX = Math.min(...wf.nodes.map((n) => n.x)), minY = Math.min(...wf.nodes.map((n) => n.y));
+  const maxX = Math.max(...wf.nodes.map((n) => n.x + NODE_W)), maxY = Math.max(...wf.nodes.map((n) => n.y + nodeH(n)));
+  const k = Math.min(1.2, Math.max(0.25, Math.min((r.width - 60) / (maxX - minX), (r.height - 60) / (maxY - minY))));
+  view = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: (r.height - (maxY - minY) * k) / 2 - minY * k };
+  applyView(); save();
+}
+function zoomAt(f, cx, cy) {
+  const r = vp.getBoundingClientRect(); cx ??= r.width / 2; cy ??= r.height / 2;
+  const k = Math.min(2, Math.max(0.2, view.k * f)); const wx = (cx - view.x) / view.k, wy = (cy - view.y) / view.k;
+  view = { k, x: cx - wx * k, y: cy - wy * k }; applyView(); save();
+}
+const toWorld = (cx, cy) => { const r = vp.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k }; };
+
+/* ---------------- Canvas interaction ---------------- */
+let drag = null;
+vp.addEventListener("pointerdown", (ev) => {
+  if (ev.button !== 0 && ev.pointerType === "mouse") return;
+  const delEdge = ev.target.closest("[data-del-edge]");
+  if (delEdge) { removeEdge(delEdge.dataset.delEdge); return; }
+  const port = ev.target.closest(".port.out");
+  const nEl = ev.target.closest(".node");
+  if (port && nEl) {
+    const n = node(nEl.dataset.id);
+    drag = { kind: "connect", from: n.id, port: Number(port.dataset.port), a: portPos(n, "out", Number(port.dataset.port)) };
+    vp.setPointerCapture(ev.pointerId); ev.preventDefault(); return;
+  }
+  if (nEl) {
+    const n = node(nEl.dataset.id); const w = toWorld(ev.clientX, ev.clientY);
+    drag = { kind: "node", id: n.id, dx: w.x - n.x, dy: w.y - n.y, moved: false, el: nEl, sx: ev.clientX, sy: ev.clientY };
+    if (!(sel?.kind === "node" && sel.id === n.id)) select({ kind: "node", id: n.id });
+    vp.setPointerCapture(ev.pointerId); return;
+  }
+  const eg = ev.target.closest("[data-edge]");
+  if (eg) { select({ kind: "edge", id: eg.dataset.edge }); return; }
+  drag = { kind: "pan", sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y, moved: false };
+  vp.classList.add("panning"); vp.setPointerCapture(ev.pointerId);
+});
+vp.addEventListener("pointermove", (ev) => {
+  if (!drag) return;
+  if (drag.kind === "pan") { drag.moved ||= Math.abs(ev.clientX - drag.sx) + Math.abs(ev.clientY - drag.sy) > 3; view.x = drag.vx + ev.clientX - drag.sx; view.y = drag.vy + ev.clientY - drag.sy; applyView(); }
+  else if (drag.kind === "node") {
+    if (!drag.moved && Math.abs(ev.clientX - drag.sx) + Math.abs(ev.clientY - drag.sy) < 4) return;
+    drag.moved = true; drag.el.classList.add("dragging");
+    const w = toWorld(ev.clientX, ev.clientY), n = node(drag.id);
+    n.x = Math.round((w.x - drag.dx) / GRID) * GRID; n.y = Math.round((w.y - drag.dy) / GRID) * GRID;
+    drag.el.style.left = n.x + "px"; drag.el.style.top = n.y + "px"; renderEdges();
+  } else if (drag.kind === "connect") {
+    renderEdges({ a: drag.a, b: toWorld(ev.clientX, ev.clientY) });
+    $$(".port.in.target").forEach((p) => p.classList.remove("target"));
+    const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".node");
+    if (t && t.dataset.id !== drag.from) t.querySelector(".port.in")?.classList.add("target");
+  }
+});
+function endDrag(ev) {
+  if (!drag) return;
+  const d = drag; drag = null; vp.classList.remove("panning");
+  if (d.kind === "pan" && !d.moved) select(null);
+  if (d.kind === "pan") save();
+  if (d.kind === "node") { d.el.classList.remove("dragging"); if (d.moved) commit(); }
+  if (d.kind === "connect") {
+    const t = ev && document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".node");
+    if (t) addEdge(d.from, d.port, t.dataset.id); else renderEdges();
+  }
+}
+vp.addEventListener("pointerup", endDrag);
+vp.addEventListener("pointercancel", () => { drag = null; vp.classList.remove("panning"); renderEdges(); });
+vp.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  if (ev.ctrlKey || ev.metaKey) { const r = vp.getBoundingClientRect(); zoomAt(Math.exp(-ev.deltaY * 0.0025), ev.clientX - r.left, ev.clientY - r.top); }
+  else { view.x -= ev.deltaX; view.y -= ev.deltaY; applyView(); save(); }
+}, { passive: false });
+vp.addEventListener("keydown", (ev) => { const n = ev.target.closest?.(".node"); if (n && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); select({ kind: "node", id: n.dataset.id }); } });
+vp.addEventListener("dragover", (ev) => { if (ev.dataTransfer.types.includes("application/x-preset")) { ev.preventDefault(); vp.classList.add("dropping"); } });
+vp.addEventListener("dragleave", () => vp.classList.remove("dropping"));
+vp.addEventListener("drop", (ev) => {
+  vp.classList.remove("dropping");
+  const id = ev.dataTransfer.getData("application/x-preset"); if (!id) return; ev.preventDefault();
+  const w = toWorld(ev.clientX, ev.clientY); addNode(id, w.x - NODE_W / 2, w.y - HEAD_H / 2);
+});
+
+function addNode(presetId, x, y) {
+  const p = PRESET[presetId];
+  if (x == null) { const r = vp.getBoundingClientRect(); const c = toWorld(r.left + r.width / 2, r.top + r.height / 2); x = c.x - NODE_W / 2 + (Math.random() * 40 - 20); y = c.y - HEAD_H / 2 + (Math.random() * 40 - 20); }
+  const cfg = p.cfg();
+  if (p.type === "trigger.webhook") { let path = cfg.path, i = 2; while (wf.nodes.some((n) => n.type === "trigger.webhook" && n.config.path === path)) path = cfg.path + "-" + i++; cfg.path = path; }
+  if (cfg.signature?.secretEnv && !wf.env.some((e) => e.key === cfg.signature.secretEnv)) wf.env.push({ key: cfg.signature.secretEnv, value: "", secret: true });
+  if (cfg.urlEnv && !wf.env.some((e) => e.key === cfg.urlEnv)) wf.env.push({ key: cfg.urlEnv, value: "", secret: false });
+  const n = { id: uid(), type: p.type, x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID, name: p.name, key: uniqueKey(p.name), notes: "", config: cfg };
+  wf.nodes.push(n); sel = { kind: "node", id: n.id }; tab[n.id] = null;
+  commit(); renderAll(); closeDrawers(); openInspectorNarrow();
+  toast(`Added ${p.name}. Drag from its right-hand dot to connect it.`);
+}
+function addEdge(from, port, to) {
+  const a = node(from), b = node(to);
+  if (!a || !b || from === to) { renderEdges(); return; }
+  if (isTrigger(b)) { toast("Triggers start a workflow; nothing can connect into them"); renderEdges(); return; }
+  if (wf.edges.some((e) => e.from === from && e.port === port && e.to === to)) { renderEdges(); return; }
+  wf.edges.push({ id: "e_" + Math.random().toString(36).slice(2, 8), from, port, to });
+  if (hasCycle()) { wf.edges.pop(); toast("That connection would create a loop"); renderEdges(); return; }
+  commit(); renderNodes(); if (!sel) renderInspector();
+}
+function removeEdge(id) { wf.edges = wf.edges.filter((e) => e.id !== id); if (sel?.id === id) sel = null; commit(); renderAll(); }
+function removeNode(id) {
+  const n = node(id); if (!n) return;
+  wf.nodes = wf.nodes.filter((x) => x.id !== id); wf.edges = wf.edges.filter((e) => e.from !== id && e.to !== id);
+  for (const k of Object.keys(jsonDrafts)) if (k.startsWith(id + "|")) delete jsonDrafts[k];
+  delete runStatus[id]; sel = null; commit(); renderAll(); toast(`Removed ${n.name} · ⌘Z to undo`);
+}
+function duplicateNode(id) {
+  const n = node(id); if (!n) return;
+  const m = clone(n); m.id = uid(); m.x += 30; m.y += 30; m.name = n.name + " copy"; m.key = uniqueKey(m.name);
+  if (m.type === "trigger.webhook") { let p = m.config.path + "-copy", i = 2; while (wf.nodes.some((x) => x.type === "trigger.webhook" && x.config.path === p)) p = m.config.path + "-copy" + i++; m.config.path = p; }
+  wf.nodes.push(m); sel = { kind: "node", id: m.id }; commit(); renderAll();
+}
+function select(s) {
+  sel = s;
+  $$(".node.sel").forEach((e) => e.classList.remove("sel"));
+  if (s?.kind === "node") nodesEl.querySelector(`[data-id="${CSS.escape(s.id)}"]`)?.classList.add("sel");
+  renderEdges(); renderInspector(); if (s) openInspectorNarrow();
+}
+function tidy() { wf.nodes.forEach((n) => { n.x = Math.round(n.x / 20) * 20; n.y = Math.round(n.y / 20) * 20; }); commit(); renderNodes(); }
+
+/* ---------------- Palette ---------------- */
+function renderPalette() {
+  const q = $("#palSearch").value.trim().toLowerCase();
+  const groups = {};
+  for (const p of PRESETS) { if (q && !(p.name + " " + p.desc).toLowerCase().includes(q)) continue; (groups[TYPE_CAT[p.type] === "redacted" ? "action" : TYPE_CAT[p.type]] ||= []).push(p); }
+  $("#palList").innerHTML = Object.entries(groups).map(([c, ps]) => `<div class="pal-group"><h4 class="eyebrow">${CATS[c].label}</h4>${ps.map((p) =>
+    `<button class="pal-item c-${TYPE_CAT[p.type]}" draggable="true" data-preset="${p.id}"><span class="ic">${ICONS[p.type]}</span><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></button>`).join("")}</div>`).join("") || `<p class="muted">No match.</p>`;
+}
+$("#palList").addEventListener("dragstart", (ev) => { const b = ev.target.closest("[data-preset]"); if (b) { ev.dataTransfer.setData("application/x-preset", b.dataset.preset); ev.dataTransfer.effectAllowed = "copy"; } });
+$("#palList").addEventListener("click", (ev) => { const b = ev.target.closest("[data-preset]"); if (b) addNode(b.dataset.preset); });
+$("#palSearch").addEventListener("input", renderPalette);
+
+/* ---------------- Inspector ---------------- */
+const insp = $("#insp");
+let lastField = null;
+insp.addEventListener("focusin", (ev) => { if (ev.target.matches("input[data-tpl], textarea[data-tpl]")) lastField = ev.target; });
+
+function tabsFor(n) {
+  switch (n.type) {
+    case "trigger.webhook": return [["endpoint", "Endpoint"], ["schema", "Schema"], ["sample", "Sample event"], ["notes", "Notes"]];
+    case "trigger.schedule": return [["settings", "Settings"], ["notes", "Notes"]];
+    case "ai.agent": return [["settings", "Agent"], ["schema", "Output schema"], ["mock", "Test output"], ["notes", "Notes"]];
+    case "action.http": return [["settings", "Request"], ["body", "Body"], ["schema", "Payload schema"], ["notes", "Notes"]];
+    case "logic.router": return [["branches", "Branches"], ["notes", "Notes"]];
+    case "logic.transform": return [["body", "Mapping"], ["settings", "Settings"], ["notes", "Notes"]];
+    default: return [["settings", "Settings"], ["notes", "Notes"]];
+  }
+}
+function renderInspector() {
+  if (!sel) return renderPipelineInspector();
+  if (sel.kind === "edge") {
+    const e = wf.edges.find((x) => x.id === sel.id); if (!e) { sel = null; return renderPipelineInspector(); }
+    const a = node(e.from), b = node(e.to), port = outPorts(a).find((p) => p.i === e.port);
+    insp.innerHTML = `<div class="insp-head"><span class="eyebrow">Connection</span><h2 style="font:600 18px var(--f-display);margin:0">${esc(a.name)} → ${esc(b.name)}</h2></div><div></div>
+      <div class="insp-body">${port?.label ? `<div class="note">Taken when the router picks <b>${esc(port.label)}</b>.</div>` : `<div class="note">Runs <b>${esc(b.name)}</b> after <b>${esc(a.name)}</b> finishes. Blocks with several outgoing connections run them all, top to bottom.</div>`}
+      <div class="row"><button class="danger" id="delEdge">Delete connection</button><button class="ghost" id="selA">Select ${esc(a.name)}</button></div></div>`;
+    $("#delEdge").onclick = () => removeEdge(e.id); $("#selA").onclick = () => select({ kind: "node", id: a.id });
+    return;
+  }
+  const n = node(sel.id); if (!n) { sel = null; return renderPipelineInspector(); }
+  const tabs = tabsFor(n); const t = tabs.find(([k]) => k === tab[n.id]) ? tab[n.id] : tabs[0][0];
+  const ct = cat(n);
+  insp.innerHTML = `<div class="insp-head c-${ct}">
+      <div class="row"><span class="tag">${CATS[ct].tag} · ${esc(n.type)}</span><span class="grow"></span>
+        <button class="ghost sm" id="dupBtn" title="Duplicate (⌘D)">Duplicate</button><button class="ghost sm danger" id="delBtn" title="Delete (Del)">Delete</button><button class="ghost sm only-narrow" id="closeInsp">✕</button></div>
+      <input class="nameinput" id="nodeName" value="${esc(n.name)}" aria-label="Block name" spellcheck="false">
+      ${["ai.agent", "logic.transform", "action.http", "logic.lead"].includes(n.type) ? `<div class="row muted" style="font-size:12px">Output as <span class="mono" style="color:var(--ink)">{{steps.</span><input class="mono" id="nodeKey" value="${esc(n.key)}" style="width:150px;padding:2px 6px;font-size:12px"><span class="mono" style="color:var(--ink)">}}</span></div>` : ""}
+    </div>
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${k === t}">${l}</button>`).join("")}</div>
+    <div class="insp-body" id="ibody"></div>`;
+  $("#nodeName").oninput = (ev) => { n.name = ev.target.value; refreshNode(n); };
+  $("#nodeName").onchange = () => commit();
+  const keyIn = $("#nodeKey");
+  if (keyIn) keyIn.onchange = (ev) => { const old = n.key; n.key = uniqueKey(ev.target.value || n.name, n.id); ev.target.value = n.key; if (old !== n.key) { renameStepRefs(old, n.key); toast(`References to steps.${old} now point to steps.${n.key}`); } commit(); renderNodes(); };
+  $("#dupBtn").onclick = () => duplicateNode(n.id); $("#delBtn").onclick = () => removeNode(n.id);
+  $("#closeInsp").onclick = () => insp.classList.remove("open");
+  $$(".tabs [data-tab]", insp).forEach((b) => (b.onclick = () => { tab[n.id] = b.dataset.tab; renderInspector(); }));
+  renderNodeTab(n, t, $("#ibody"));
+}
+function renameStepRefs(oldKey, newKey) {
+  const re = new RegExp(`\\{\\{\\s*steps\\.${oldKey}(?=[.\\s}\\[])`, "g");
+  const walk = (v) => typeof v === "string" ? v.replace(re, (m) => m.replace(`steps.${oldKey}`, `steps.${newKey}`)) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+  wf.nodes.forEach((m) => { m.config = walk(m.config); });
+}
+function refreshNode(n) {
+  const el = nodesEl.querySelector(`[data-id="${CSS.escape(n.id)}"]`);
+  if (!el) return renderNodes();
+  const sb = el.querySelector(".sb"), nm = el.querySelector(".nm");
+  if (nm) nm.textContent = n.name; if (sb) sb.textContent = subtitle(n);
+  const errs = nodeIssues(n).filter((i) => i.level === "error").length;
+  const badgeSlot = el.querySelector(".head").children[2];
+  if (badgeSlot) badgeSlot.outerHTML = errs ? `<span class="badge">${errs}</span>` : "<span></span>";
+  if (el.style.height !== nodeH(n) + "px") renderNodes();
+  updateTop();
+}
+let commitT = null; function commitSoon() { clearTimeout(commitT); commitT = setTimeout(() => { commitT = null; commit(); }, 500); }
+
+/* Form helpers. Each returns HTML; wire() binds them after insertion. */
+function fText(id, label, value, opts = {}) {
+  return `<label class="f"><span>${label}${opts.hint ? ` <small>${opts.hint}</small>` : ""}</span>${opts.area ? `<textarea id="${id}" ${opts.tpl ? "data-tpl" : ""} class="${opts.mono ? "mono" : ""}" rows="${opts.rows || 4}" spellcheck="false">${esc(value)}</textarea>` : `<input id="${id}" ${opts.tpl ? "data-tpl" : ""} class="${opts.mono ? "code" : ""}" value="${esc(value)}" placeholder="${esc(opts.ph || "")}" spellcheck="false">`}</label>`;
+}
+function fSelect(id, label, value, options) {
+  return `<label class="f"><span>${label}</span><select id="${id}">${options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${v == value ? "selected" : ""}>${esc(l)}</option>`; }).join("")}</select></label>`;
+}
+function fJson(id, label, value, hint) {
+  return `<div class="sec"><label class="f"><span>${label}${hint ? ` <small>${hint}</small>` : ""}</span><textarea id="${id}" class="code" spellcheck="false">${esc(value === null || value === undefined ? "" : pretty(value))}</textarea></label><div id="${id}_msg"></div></div>`;
+}
+function bindText(id, set, after) { const el = $("#" + id); if (!el) return; el.oninput = () => { set(el.value); after?.(); }; el.onchange = () => commit(); }
+function bindJson(n, id, field, get, set, { allowEmpty = false, onValid } = {}) {
+  const el = $("#" + id), msg = $("#" + id + "_msg"), key = n.id + "|" + field;
+  if (jsonDrafts[key]) { el.value = jsonDrafts[key].text; }
+  const check = () => {
+    const txt = el.value;
+    if (allowEmpty && !txt.trim()) { delete jsonDrafts[key]; el.classList.remove("bad"); set(null); msg.innerHTML = ""; onValid?.(null, msg); refreshNode(n); commitSoon(); return; }
+    try { const v = JSON.parse(txt); delete jsonDrafts[key]; el.classList.remove("bad"); set(v); onValid?.(v, msg); commitSoon(); }
+    catch (e) { jsonDrafts[key] = { text: txt, error: e.message.replace(/^JSON\.parse: /, "") }; el.classList.add("bad"); msg.innerHTML = `<div class="errtext">Invalid JSON: ${esc(jsonDrafts[key].error)}</div>`; }
+    refreshNode(n);
+  };
+  el.oninput = check;
+  el.onkeydown = (ev) => { if (ev.key === "Tab" && !ev.shiftKey) { ev.preventDefault(); const s = el.selectionStart; el.setRangeText("  ", s, el.selectionEnd, "end"); check(); } };
+  if (jsonDrafts[key]) msg.innerHTML = `<div class="errtext">Invalid JSON: ${esc(jsonDrafts[key].error)}</div>`;
+  else onValid?.(get(), msg);
+}
+function varChips(n) {
+  const env = wf.env.map((e) => "env." + e.key);
+  const lead = ["lead.id", "lead.stage", "lead.first_name", "lead.email", "lead.phone", "lead.handle", "lead.platform", "lead.conversation_id", "lead.call_at", "lead.last_message"];
+  const trig = upstreamTriggers(n.id);
+  const flat = (o, p, out = []) => { if (o && typeof o === "object" && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) { const q = p + "." + k; out.push(q); if (v && typeof v === "object" && !Array.isArray(v) && out.length < 40) flat(v, q, out); } return out; };
+  const tpaths = trig.length && trig[0].config.sample ? flat(trig[0].config.sample, "trigger") : [];
+  const steps = upstreamSteps(n.id).filter((m) => ["ai.agent", "logic.transform"].includes(m.type)).flatMap((m) => { const src = m.type === "ai.agent" ? m.config.mock : m.config.mapping; return ["steps." + m.key, ...flat(src, "steps." + m.key).slice(0, 8)]; });
+  const group = (title, arr) => arr.length ? `<div><div class="eyebrow" style="margin:6px 0 5px">${title}</div><div class="chips">${[...new Set(arr)].map((p) => `<button class="chip" data-chip="${esc(p)}">${esc(p)}</button>`).join("")}</div></div>` : "";
+  return `<div class="sec"><h3>Variables</h3><p class="muted" style="margin:0;font-size:12px">Click to insert into the last field you edited. <span class="mono">{{now}}</span> is the current time.</p>
+    ${group(trig.length ? `Trigger · ${esc(trig[0].name)}` : "Trigger", tpaths)}${group("Earlier steps", steps)}${group("Lead", lead)}${group("Environment", env)}</div>`;
+}
+function wireChips() {
+  $$("[data-chip]", insp).forEach((b) => (b.onclick = () => {
+    const f = lastField && document.body.contains(lastField) ? lastField : null;
+    const text = `{{${b.dataset.chip}}}`;
+    if (!f) { navigator.clipboard?.writeText(text); toast(`Copied ${text}`); return; }
+    const s = f.selectionStart ?? f.value.length; f.setRangeText(text, s, f.selectionEnd ?? s, "end"); f.focus(); f.dispatchEvent(new Event("input")); f.dispatchEvent(new Event("change"));
+  }));
+}
+function runIfField(n) { return fText("runIf", "Run only if", n.config.runIf || "", { tpl: true, mono: true, ph: '{{lead.email}} exists && {{lead.stage}} != "CUSTOMER"', hint: "blank = always" }) + `<div id="runIf_msg"></div>`; }
+function bindRunIf(n) {
+  const el = $("#runIf"); if (!el) return;
+  const show = () => { const e = condSyntax(n.config.runIf); $("#runIf_msg").innerHTML = e ? `<div class="errtext">${esc(e)}</div>` : ""; };
+  bindText("runIf", (v) => (n.config.runIf = v), () => { show(); refreshNode(n); }); show();
+}
+const CONDITION_HELP = `<div class="note">Conditions compare values with <span class="mono">== != &gt; &lt; &gt;= &lt;= contains</span>, or test <span class="mono">exists</span> / <span class="mono">is empty</span>. Combine with <span class="mono">&amp;&amp;</span> and <span class="mono">||</span>. Text goes in quotes: <span class="mono">{{trigger.type}} == "message.received"</span></div>`;
+
+function renderNodeTab(n, t, body) {
+  const c = n.config, env = wf.env.map((e) => e.key);
+  let h = "";
+  if (t === "notes") {
+    body.innerHTML = fText("notes", "Notes for your team", n.notes || "", { area: true, rows: 8 }) + `<div class="note">Block id <span class="mono">${esc(n.id)}</span> · type <span class="mono">${esc(n.type)}</span></div>`;
+    bindText("notes", (v) => (n.notes = v)); return;
+  }
+  switch (n.type) {
+    case "trigger.webhook": {
+      if (t === "endpoint") {
+        h = `<div class="row" style="align-items:end">${fSelect("method", "Method", c.method, ["POST", "PUT"])}<div class="grow">${fText("path", "Path", c.path, { mono: true })}</div></div>
+          <div class="codebox" id="urlBox"></div>
+          <div class="sec"><h3>Signature check</h3>
+          ${fSelect("scheme", "Scheme", c.signature.scheme, Object.entries(SCHEMES))}
+          <div class="row">${c.signature.scheme === "none" ? "" : `<div class="grow">${fText("sigHeader", "Header", c.signature.header, { mono: true })}</div><div class="grow">${fSelect("secretEnv", "Secret from", c.signature.secretEnv, env.includes(c.signature.secretEnv) || !c.signature.secretEnv ? env : [...env, c.signature.secretEnv])}</div>`}</div>
+          ${fText("idem", "Idempotency key", c.idempotencyKey || "", { mono: true, hint: "path in the event; repeats are ignored", ph: "event_id" })}</div>
+          <div class="sec"><h3>Send a test event</h3><p class="muted" style="margin:0;font-size:12.5px">The sample event, signed with the secret in Environment. Run it against <span class="mono">npm run dev</span> in <span class="mono">apps/pipeline</span>.</p><div class="codebox" id="curlBox">Signing…</div>
+          <div class="row"><button id="runThis" class="primary">▶ Test run from this trigger</button></div></div>`;
+        body.innerHTML = h;
+        const refresh = async () => {
+          const base = (envMap().PUBLIC_URL || "").replace(/\/$/, "");
+          $("#urlBox").innerHTML = `<span style="opacity:.6">${esc(c.method)}</span> ${esc(base + c.path)}<button class="sm" data-copy="${esc(base + c.path)}">Copy</button>`;
+          const raw = JSON.stringify(c.sample);
+          const sig = await signBody(c.signature.scheme, envMap()[c.signature.secretEnv], raw);
+          const cmd = `curl -X ${c.method} '${base}${c.path}' \\\n  -H 'content-type: application/json' \\\n${sig ? `  -H '${c.signature.header}: ${sig}' \\\n` : ""}  --data '${raw.replace(/'/g, "'\\''")}'`;
+          const box = $("#curlBox"); if (box) { box.textContent = cmd; box.insertAdjacentHTML("beforeend", `<button class="sm" data-copy="">Copy</button>`); box.querySelector("button").dataset.copy = cmd; }
+          wireCopy();
+        };
+        bindText("path", (v) => (c.path = v.trim()), () => { refresh(); refreshNode(n); });
+        $("#method").onchange = (ev) => { c.method = ev.target.value; commit(); refresh(); refreshNode(n); };
+        $("#scheme").onchange = (ev) => { c.signature.scheme = ev.target.value; commit(); renderNodeTab(n, t, body); refreshNode(n); };
+        bindText("sigHeader", (v) => (c.signature.header = v.trim()), refresh);
+        if ($("#secretEnv")) $("#secretEnv").onchange = (ev) => { c.signature.secretEnv = ev.target.value; commit(); refresh(); refreshNode(n); };
+        bindText("idem", (v) => (c.idempotencyKey = v.trim()));
+        $("#runThis").onclick = () => { $("#runTrigger").value = n.id; syncRunStage(); runTest(); };
+        refresh(); return;
+      }
+      if (t === "schema") {
+        body.innerHTML = `<div class="note">Every incoming event is checked against this JSON Schema before anything runs. An event that fails is rejected with 400 and nothing reaches the CRM.</div>` +
+          fJson("schemaBox", "JSON Schema", c.schema) + `<div class="row"><button id="inferBtn">Generate from sample event</button><button class="ghost" id="clearSchema">Accept anything</button></div>`;
+        bindJson(n, "schemaBox", "schema", () => c.schema, (v) => (c.schema = v), { allowEmpty: true, onValid: (v, msg) => {
+          if (!v) { msg.innerHTML = `<div class="note warn">No schema: any JSON body is accepted.</div>`; return; }
+          const se = checkSchema(v); if (se.length) { msg.innerHTML = `<div class="errtext">${esc(se.join("\n"))}</div>`; return; }
+          const ve = validate(v, c.sample); msg.innerHTML = ve.length ? `<div class="note err">Sample event fails:<div class="errtext">${esc(ve.join("\n"))}</div></div>` : `<div class="oktext">✓ Sample event passes</div>`; } });
+        $("#inferBtn").onclick = () => { c.schema = inferSchema(c.sample); delete jsonDrafts[n.id + "|schema"]; commit(); renderNodeTab(n, t, body); refreshNode(n); toast("Schema generated from the sample. Tighten it with enums and formats."); };
+        $("#clearSchema").onclick = () => { c.schema = null; delete jsonDrafts[n.id + "|schema"]; commit(); renderNodeTab(n, t, body); refreshNode(n); };
+        return;
+      }
+      if (t === "sample") {
+        body.innerHTML = `<div class="note">The event a test run sends. Paste a real payload from the platform's webhook log to test with it.</div>` + fJson("sampleBox", "Sample event", c.sample) + `<div class="row">${fSelect("testStage", "Test lead starts at stage", c.testStage, wf.stages.order)}</div>`;
+        bindJson(n, "sampleBox", "sample", () => c.sample, (v) => (c.sample = v), { onValid: (v, msg) => {
+          if (!c.schema) { msg.innerHTML = ""; return; }
+          const ve = validate(c.schema, v); msg.innerHTML = ve.length ? `<div class="note err">Fails the schema:<div class="errtext">${esc(ve.join("\n"))}</div></div>` : `<div class="oktext">✓ Matches the schema</div>`; } });
+        $("#testStage").onchange = (ev) => { c.testStage = ev.target.value; commit(); syncRunStage(); };
+        return;
+      }
+      break;
+    }
+    case "trigger.schedule":
+      h = `<div class="row">${fText("every", "Every", c.every, {})}${fSelect("unit", "Unit", c.unit, ["minute", "hour", "day"])}</div>
+        <div class="note">Runs the connected blocks once per lead each time it fires. Stage checks keep sequences from repeating: a lead that has paid simply stops matching the sales branches.</div>
+        ${fSelect("testStage", "Test lead starts at stage", c.testStage, wf.stages.order)}`;
+      body.innerHTML = h;
+      bindText("every", (v) => (c.every = Math.max(1, parseInt(v) || 1)), () => refreshNode(n));
+      $("#unit").onchange = (ev) => { c.unit = ev.target.value; commit(); refreshNode(n); };
+      $("#testStage").onchange = (ev) => { c.testStage = ev.target.value; commit(); syncRunStage(); };
+      return;
+    case "ai.agent": {
+      if (t === "settings") {
+        h = `${fSelect("model", "Model", c.model, ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"])}
+          ${fText("system", "Instructions (system prompt)", c.system, { area: true, rows: 9 })}
+          ${fText("input", "Input", c.input, { tpl: true, mono: true, hint: "what the agent reads" })}`
+          + fJson("ctxBox", "Extra context", c.context, "template values the prompt can use") + runIfField(n)
+          + `<div class="note">The agent must answer by filling the output schema. The pipeline validates every field before anything is sent anywhere; a reply that fails is retried, then handed to a human.</div>` + varChips(n);
+        body.innerHTML = h;
+        $("#model").onchange = (ev) => { c.model = ev.target.value; commit(); refreshNode(n); };
+        bindText("system", (v) => (c.system = v), () => refreshNode(n)); bindText("input", (v) => (c.input = v));
+        bindJson(n, "ctxBox", "context", () => c.context, (v) => (c.context = v));
+        bindRunIf(n); wireChips(); return;
+      }
+      if (t === "schema") {
+        body.innerHTML = fJson("schemaBox", "Output schema (JSON Schema)", c.schema, "the agent is forced to return this shape") + `<div class="row"><button id="inferBtn">Generate from test output</button></div>`;
+        bindJson(n, "schemaBox", "schema", () => c.schema, (v) => (c.schema = v), { onValid: (v, msg) => {
+          const se = checkSchema(v); if (se.length) { msg.innerHTML = `<div class="errtext">${esc(se.join("\n"))}</div>`; return; }
+          const ve = validate(v, c.mock); msg.innerHTML = ve.length ? `<div class="note err">Test output fails:<div class="errtext">${esc(ve.join("\n"))}</div></div>` : `<div class="oktext">✓ Test output passes</div>`; } });
+        $("#inferBtn").onclick = () => { c.schema = inferSchema(c.mock); delete jsonDrafts[n.id + "|schema"]; commit(); renderNodeTab(n, t, body); refreshNode(n); };
+        return;
+      }
+      if (t === "mock") {
+        body.innerHTML = `<div class="note">Test runs use this as the agent's answer so they're fast and free. In live mode the server calls the model with the instructions above and validates the real answer against the output schema.</div>` + fJson("mockBox", "Test output", c.mock);
+        bindJson(n, "mockBox", "mock", () => c.mock, (v) => (c.mock = v), { onValid: (v, msg) => { const ve = validate(c.schema, v); msg.innerHTML = ve.length ? `<div class="note err">Fails the output schema:<div class="errtext">${esc(ve.join("\n"))}</div></div>` : `<div class="oktext">✓ Matches the output schema</div>`; } });
+        return;
+      }
+      break;
+    }
+    case "action.http": {
+      if (t === "settings") {
+        h = `<div class="row">${fSelect("target", "Destination", c.target, [["crm", "CRM"], ["aop", "Outreach platform (AOP)"], ["sms", "SMS provider"], ["custom", "Custom"]])}${fSelect("hmethod", "Method", c.method, ["POST", "PUT", "PATCH"])}</div>
+          ${fSelect("urlEnv", "URL from", c.urlEnv, env.includes(c.urlEnv) ? env : [...env, c.urlEnv])}
+          <div class="codebox" id="urlPreview"></div>
+          <label class="check"><input type="checkbox" id="sign" ${c.sign ? "checked" : ""}> Sign the body (<span class="mono">x-signature</span>, HMAC with OUTBOUND_SIGNING_SECRET)</label>
+          <label class="check"><input type="checkbox" id="once" ${c.once ? "checked" : ""}> Send at most once per lead</label>
+          ${runIfField(n)}
+          <div class="note">Dry runs record the request in the outbox instead of sending it. Live runs POST from this browser to the URL in Environment.</div>` + varChips(n);
+        body.innerHTML = h;
+        const prev = () => { const u = envMap()[c.urlEnv]; $("#urlPreview").textContent = `${c.method} ${u || "(" + c.urlEnv + " is empty: recorded, never sent)"}`; };
+        $("#target").onchange = (ev) => { c.target = ev.target.value; commit(); refreshNode(n); };
+        $("#hmethod").onchange = (ev) => { c.method = ev.target.value; commit(); prev(); refreshNode(n); };
+        $("#urlEnv").onchange = (ev) => { c.urlEnv = ev.target.value; commit(); prev(); refreshNode(n); };
+        $("#sign").onchange = (ev) => { c.sign = ev.target.checked; commit(); refreshNode(n); };
+        $("#once").onchange = (ev) => { c.once = ev.target.checked; commit(); };
+        bindRunIf(n); wireChips(); prev(); return;
+      }
+      if (t === "body") {
+        body.innerHTML = `<div class="note">JSON body with <span class="mono">{{variables}}</span>. A value that is only a variable keeps its type (numbers stay numbers).</div>` + fJson("bodyBox", "Body template", c.body) + `<div class="sec"><h3>Preview with the test lead</h3><div class="codebox" id="bodyPrev"></div></div>` + varChips(n);
+        const prev = (v) => { $("#bodyPrev").textContent = pretty(resolve(v, previewCtx(n))); };
+        bindJson(n, "bodyBox", "body", () => c.body, (v) => (c.body = v), { onValid: (v) => { prev(v); refreshNode(n); } });
+        $("#bodyBox").setAttribute("data-tpl", ""); wireChips(); return;
+      }
+      if (t === "schema") {
+        body.innerHTML = `<div class="note">Optional. The resolved body is checked against this before it's sent, so a bad template fails in the pipeline, not inside the CRM.</div>` + fJson("schemaBox", "Payload schema", c.schema, "blank = no check") + `<div class="row"><button id="inferBtn">Generate from body preview</button></div>`;
+        bindJson(n, "schemaBox", "schema", () => c.schema, (v) => (c.schema = v), { allowEmpty: true, onValid: (v, msg) => {
+          if (!v) { msg.innerHTML = ""; return; } const se = checkSchema(v); if (se.length) { msg.innerHTML = `<div class="errtext">${esc(se.join("\n"))}</div>`; return; }
+          const ve = validate(v, resolve(c.body, previewCtx(n))); msg.innerHTML = ve.length ? `<div class="note warn">Body preview fails:<div class="errtext">${esc(ve.join("\n"))}</div></div>` : `<div class="oktext">✓ Body preview passes</div>`; } });
+        $("#inferBtn").onclick = () => { c.schema = inferSchema(resolve(c.body, previewCtx(n))); delete jsonDrafts[n.id + "|schema"]; commit(); renderNodeTab(n, t, body); };
+        return;
+      }
+      break;
+    }
+    case "logic.router": {
+      h = `<div class="list" id="brList">${c.branches.map((b, i) => `<div class="card">
+          <div class="row"><input data-bl="${i}" value="${esc(b.label)}" placeholder="Branch name" style="font-weight:600"><button class="ghost sm" data-up="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button><button class="ghost sm" data-down="${i}" ${i === c.branches.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button><button class="ghost sm danger" data-rm="${i}" aria-label="Remove branch">✕</button></div>
+          <input class="code" data-bw="${i}" data-tpl value="${esc(b.when)}" placeholder='{{trigger.type}} == "message.received"' spellcheck="false"><div data-bmsg="${i}"></div></div>`).join("")}</div>
+        <div class="row"><button id="addBr">+ Add branch</button><label class="check"><input type="checkbox" id="fallback" ${c.fallback ? "checked" : ""}> “Otherwise” branch</label></div>
+        <div class="note">The first branch whose condition is true wins. Drag from a branch's dot on the canvas to connect it.</div>` + CONDITION_HELP + runIfField(n) + varChips(n);
+      body.innerHTML = h;
+      const showMsg = (i) => { const e = condSyntax(c.branches[i].when); $(`[data-bmsg="${i}"]`, body).innerHTML = e ? `<div class="errtext">${esc(e)}</div>` : ""; };
+      c.branches.forEach((_, i) => showMsg(i));
+      $$("[data-bl]", body).forEach((el) => { el.oninput = () => { c.branches[+el.dataset.bl].label = el.value; renderNodes(); }; el.onchange = commit; });
+      $$("[data-bw]", body).forEach((el) => { el.oninput = () => { c.branches[+el.dataset.bw].when = el.value; showMsg(+el.dataset.bw); refreshNode(n); }; el.onchange = commit; });
+      const remapPorts = (fn) => { wf.edges = wf.edges.flatMap((e) => { if (e.from !== n.id) return [e]; const p = fn(e.port); return p == null ? [] : [{ ...e, port: p }]; }); };
+      const nb = () => c.branches.length;
+      $("#addBr").onclick = () => { const old = nb(); c.branches.push({ label: `Branch ${old + 1}`, when: "" }); remapPorts((p) => (p === old && c.fallback ? old + 1 : p)); commit(); renderAll(); };
+      $$("[data-rm]", body).forEach((b) => (b.onclick = () => { const i = +b.dataset.rm; c.branches.splice(i, 1); remapPorts((p) => (p === i ? null : p > i ? p - 1 : p)); commit(); renderAll(); }));
+      const swap = (i, j) => { [c.branches[i], c.branches[j]] = [c.branches[j], c.branches[i]]; remapPorts((p) => (p === i ? j : p === j ? i : p)); commit(); renderAll(); };
+      $$("[data-up]", body).forEach((b) => (b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1)));
+      $$("[data-down]", body).forEach((b) => (b.onclick = () => swap(+b.dataset.down, +b.dataset.down + 1)));
+      $("#fallback").onchange = (ev) => { c.fallback = ev.target.checked; if (!c.fallback) remapPorts((p) => (p >= nb() ? null : p)); commit(); renderAll(); };
+      bindRunIf(n); wireChips(); return;
+    }
+    case "logic.filter":
+      body.innerHTML = fText("when", "Continue only if", c.when, { tpl: true, mono: true, ph: '{{trigger.data.object.payment_status}} == "paid"' }) + `<div id="when_msg"></div>` + CONDITION_HELP + varChips(n);
+      { const show = () => { const e = condSyntax(c.when); $("#when_msg").innerHTML = e ? `<div class="errtext">${esc(e)}</div>` : ""; };
+        bindText("when", (v) => (c.when = v), () => { show(); refreshNode(n); }); show(); }
+      wireChips(); return;
+    case "logic.stage": {
+      const from = wf.stages.order.filter((s) => (wf.stages.allowed[s] || []).includes(c.to));
+      body.innerHTML = fSelect("to", "Move the lead to", c.to, wf.stages.order) +
+        `<div class="note">Allowed from: ${from.length ? from.map((s) => `<span class="mono">${esc(s)}</span>`).join(", ") : "<i>no stage</i>"}. Other moves are ignored, so a late or repeated webhook can't restart a sequence. Every change is mirrored to the CRM as <span class="mono">pipeline.stage</span>. Edit the rules under Pipeline settings → Stages.</div>` + runIfField(n) + varChips(n);
+      $("#to").onchange = (ev) => { c.to = ev.target.value; commit(); renderNodeTab(n, t, body); refreshNode(n); };
+      bindRunIf(n); wireChips(); return;
+    }
+    case "logic.delay":
+      body.innerHTML = `<div class="row">${fText("amount", "Amount", c.amount)}${fSelect("dunit", "Unit", c.unit, ["minute", "hour", "day"])}${fSelect("relation", "Relation", c.relation, ["after", "before"])}</div>` +
+        fText("anchor", "Relative to", c.anchor, { tpl: true, mono: true, ph: "blank = the previous step", hint: "a date field" }) +
+        `<div class="note">Waits are tracked per lead by the minute scheduler. Test runs skip the wait and show when it would end.</div>` + runIfField(n) + varChips(n);
+      bindText("amount", (v) => (c.amount = Math.max(0, Number(v) || 0)), () => refreshNode(n));
+      $("#dunit").onchange = (ev) => { c.unit = ev.target.value; commit(); refreshNode(n); };
+      $("#relation").onchange = (ev) => { c.relation = ev.target.value; commit(); refreshNode(n); };
+      bindText("anchor", (v) => (c.anchor = v), () => refreshNode(n));
+      bindRunIf(n); wireChips(); return;
+    case "logic.transform":
+      if (t === "body") {
+        body.innerHTML = fJson("mapBox", "Mapping", c.mapping, `result available as {{steps.${esc(n.key)}}}`) + `<div class="sec"><h3>Preview</h3><div class="codebox" id="mapPrev"></div></div>` + varChips(n);
+        bindJson(n, "mapBox", "mapping", () => c.mapping, (v) => (c.mapping = v), { onValid: (v) => { $("#mapPrev").textContent = pretty(resolve(v, previewCtx(n))); } });
+        $("#mapBox").setAttribute("data-tpl", ""); wireChips(); return;
+      }
+      body.innerHTML = runIfField(n) + varChips(n); bindRunIf(n); wireChips(); return;
+    case "logic.lead":
+      body.innerHTML = fSelect("mode", "Mode", c.mode, [["find_or_create", "Find, or create if new"], ["find", "Find (stop if missing)"], ["update", "Update the current lead"]]) +
+        (c.mode === "update" ? "" : `<div class="row">${fSelect("matchBy", "Match by", c.matchBy, ["id", "handle", "email", "phone", "conversation_id"])}<div class="grow">${fText("value", "Value", c.value, { tpl: true, mono: true })}</div></div>`) +
+        fJson("setBox", "Set fields on the lead", c.set, "blank values are skipped") + runIfField(n) + varChips(n);
+      $("#mode").onchange = (ev) => { c.mode = ev.target.value; commit(); renderNodeTab(n, t, body); refreshNode(n); };
+      if ($("#matchBy")) { $("#matchBy").onchange = (ev) => { c.matchBy = ev.target.value; commit(); refreshNode(n); }; bindText("value", (v) => (c.value = v), () => refreshNode(n)); }
+      bindJson(n, "setBox", "set", () => c.set, (v) => (c.set = v), { onValid: () => refreshNode(n) });
+      $("#setBox").setAttribute("data-tpl", ""); bindRunIf(n); wireChips(); return;
+    case "action.redacted":
+      body.innerHTML = `<div class="note" style="border-style:dashed">${esc(c.note)}</div>` + runIfField(n);
+      bindRunIf(n); return;
+  }
+  body.innerHTML = `<p class="muted">Nothing to configure.</p>`;
+}
+function previewCtx(n) {
+  const trig = upstreamTriggers(n.id)[0];
+  const stage = trig?.config.testStage || "CALL_BOOKED";
+  const steps = {};
+  wf.nodes.forEach((m) => { if (m.type === "ai.agent") steps[m.key] = m.config.mock; if (m.type === "logic.transform") steps[m.key] = m.config.mapping; });
+  return { trigger: trig?.config.sample || {}, lead: testLead(stage), steps, env: envMap(), now: new Date().toISOString() };
+}
+function wireCopy() { $$("[data-copy]").forEach((b) => (b.onclick = (ev) => { ev.stopPropagation(); navigator.clipboard?.writeText(b.dataset.copy).then(() => toast("Copied"), () => toast("Couldn't copy")); })); }
+
+/* Pipeline-level inspector: overview, environment, stages */
+function renderPipelineInspector() {
+  const tabs = [["overview", "Pipeline"], ["env", "Environment"], ["stages", "Stages"]];
+  const t = tabs.find(([k]) => k === tab.__wf) ? tab.__wf : "overview";
+  insp.innerHTML = `<div class="insp-head"><div class="row"><span class="eyebrow">Pipeline settings</span><span class="grow"></span><button class="ghost sm only-narrow" id="closeInsp">✕</button></div><h2 style="font:600 18px var(--f-display);margin:0">${esc(wf.meta.name)}</h2></div>
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${k === t}">${l}</button>`).join("")}</div><div class="insp-body" id="ibody"></div>`;
+  $("#closeInsp").onclick = () => insp.classList.remove("open");
+  $$(".tabs [data-tab]", insp).forEach((b) => (b.onclick = () => { tab.__wf = b.dataset.tab; renderPipelineInspector(); }));
+  const body = $("#ibody");
+  if (t === "overview") {
+    const count = (c) => wf.nodes.filter((n) => cat(n) === c || (c === "action" && cat(n) === "redacted")).length;
+    const trig = wf.nodes.filter(isTrigger);
+    const base = (envMap().PUBLIC_URL || "").replace(/\/$/, "");
+    body.innerHTML = `<div class="stats">${[["trigger", "triggers"], ["ai", "agents"], ["logic", "logic"], ["action", "actions"]].map(([c, l]) => `<div class="stat"><b>${count(c)}</b><span>${l}</span></div>`).join("")}</div>
+      ${fText("desc", "Description", wf.meta.description, { area: true, rows: 3 })}
+      <div class="sec"><h3>Endpoints</h3><div class="trig-list">${trig.map((n) => `<button data-sel="${esc(n.id)}"><b>${esc(n.name)}</b><small>${n.type === "trigger.webhook" ? esc(`${n.config.method} ${base}${n.config.path}`) : esc(subtitle(n))}</small></button>`).join("") || `<p class="muted">No triggers yet. Add one from the left.</p>`}</div></div>
+      <div class="note">Click a block to edit it. Your changes are saved in this browser; use <b>Workflow → Export</b> to keep a copy or share it.</div>`;
+    bindText("desc", (v) => (wf.meta.description = v));
+    $$("[data-sel]", body).forEach((b) => (b.onclick = () => select({ kind: "node", id: b.dataset.sel })));
+  } else if (t === "env") {
+    const used = new Set(wf.nodes.flatMap((n) => [n.config.urlEnv, n.config.signature?.secretEnv, ...JSON.stringify(n.config).matchAll(/\{\{\s*env\.(\w+)/g)].map((x) => (Array.isArray(x) ? x[1] : x)).filter(Boolean)));
+    body.innerHTML = `<div class="note warn">Values stay in this browser and go into exports. Use test secrets here, never production ones.</div>
+      <div class="list">${wf.env.map((e, i) => `<div class="envrow"><input data-ek="${i}" value="${esc(e.key)}" aria-label="Name"><input data-ev="${i}" type="${e.secret ? "password" : "text"}" value="${esc(e.value)}" placeholder="${used.has(e.key) ? "not set" : ""}" aria-label="Value"><button class="ghost sm" data-es="${i}" title="${e.secret ? "Secret: hidden" : "Visible"}">${e.secret ? "🔒" : "👁"}</button><button class="ghost sm danger" data-ed="${i}" aria-label="Remove" ${used.has(e.key) ? `title="In use" ` : ""}>✕</button></div>`).join("")}</div>
+      <div class="row"><button id="addEnv">+ Add variable</button></div>
+      <p class="muted" style="font-size:12px;margin:0">Reference anywhere as <span class="mono">{{env.NAME}}</span>.</p>`;
+    $$("[data-ek]", body).forEach((el) => { el.onchange = () => { const i = +el.dataset.ek, old = wf.env[i].key, nk = el.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"); if (!nk || wf.env.some((x, j) => j !== i && x.key === nk)) { el.value = old; toast("Names must be unique"); return; } wf.env[i].key = nk; wf.nodes.forEach((n) => { if (n.config.urlEnv === old) n.config.urlEnv = nk; if (n.config.signature?.secretEnv === old) n.config.signature.secretEnv = nk; }); commit(); renderAll(); }; });
+    $$("[data-ev]", body).forEach((el) => { el.oninput = () => { wf.env[+el.dataset.ev].value = el.value; }; el.onchange = () => { commit(); renderNodes(); }; });
+    $$("[data-es]", body).forEach((b) => (b.onclick = () => { const e = wf.env[+b.dataset.es]; e.secret = !e.secret; commit(); renderPipelineInspector(); }));
+    $$("[data-ed]", body).forEach((b) => (b.onclick = () => { const e = wf.env[+b.dataset.ed]; if (used.has(e.key) && !confirm(`${e.key} is used by blocks in this workflow. Remove it anyway?`)) return; wf.env.splice(+b.dataset.ed, 1); commit(); renderAll(); }));
+    $("#addEnv").onclick = () => { let k = "NEW_VAR", i = 2; while (wf.env.some((e) => e.key === k)) k = "NEW_VAR_" + i++; wf.env.push({ key: k, value: "", secret: false }); commit(); renderPipelineInspector(); };
+  } else {
+    const st = wf.stages;
+    body.innerHTML = `<div class="note">Leads only move forward along these arrows. Order sets the pipeline columns in the CRM.</div>
+      <div class="stage-grid">${st.order.map((s, i) => `<div class="stage-row"><div class="row"><b class="mono grow" style="font-size:12.5px">${i + 1}. ${esc(s)}</b><button class="ghost sm" data-su="${i}" ${i === 0 ? "disabled" : ""}>↑</button><button class="ghost sm" data-sd="${i}" ${i === st.order.length - 1 ? "disabled" : ""}>↓</button><button class="ghost sm" data-sr="${i}">Rename</button><button class="ghost sm danger" data-sx="${i}">✕</button></div>
+        <div class="nexts"><span class="muted">can move to:</span>${st.order.filter((o) => o !== s).map((o) => `<label><input type="checkbox" data-from="${esc(s)}" data-to="${esc(o)}" ${(st.allowed[s] || []).includes(o) ? "checked" : ""}>${esc(o)}</label>`).join("")}</div></div>`).join("")}</div>
+      <div class="row"><input id="newStage" placeholder="NEW_STAGE" class="code"><button id="addStage">+ Add stage</button></div>`;
+    $$("[data-from]", body).forEach((cb) => (cb.onchange = () => { const a = (st.allowed[cb.dataset.from] ||= []); if (cb.checked) a.push(cb.dataset.to); else st.allowed[cb.dataset.from] = a.filter((x) => x !== cb.dataset.to); commit(); renderNodes(); }));
+    const mv = (i, j) => { [st.order[i], st.order[j]] = [st.order[j], st.order[i]]; commit(); renderPipelineInspector(); };
+    $$("[data-su]", body).forEach((b) => (b.onclick = () => mv(+b.dataset.su, +b.dataset.su - 1)));
+    $$("[data-sd]", body).forEach((b) => (b.onclick = () => mv(+b.dataset.sd, +b.dataset.sd + 1)));
+    $$("[data-sr]", body).forEach((b) => (b.onclick = () => {
+      const old = st.order[+b.dataset.sr]; const nn = (prompt("New stage name", old) || "").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"); if (!nn || nn === old) return;
+      if (st.order.includes(nn)) return toast("That stage exists");
+      st.order[+b.dataset.sr] = nn; st.allowed[nn] = st.allowed[old] || []; delete st.allowed[old];
+      for (const k of Object.keys(st.allowed)) st.allowed[k] = st.allowed[k].map((x) => (x === old ? nn : x));
+      wf.nodes.forEach((n) => { if (n.config.to === old) n.config.to = nn; if (n.config.testStage === old) n.config.testStage = nn; });
+      const re = new RegExp(`"${old}"`, "g"); wf.nodes.forEach((n) => { n.config = JSON.parse(JSON.stringify(n.config).replace(re, `"${nn}"`).replace(new RegExp(`\\\\"${old}\\\\"`, "g"), `\\"${nn}\\"`)); });
+      commit(); renderAll(); syncRunStage();
+    }));
+    $$("[data-sx]", body).forEach((b) => (b.onclick = () => { const s = st.order[+b.dataset.sx]; const users = wf.nodes.filter((n) => n.config.to === s); if (users.length && !confirm(`${users.length} block(s) move leads to ${s}. Remove the stage anyway?`)) return; st.order.splice(+b.dataset.sx, 1); delete st.allowed[s]; for (const k of Object.keys(st.allowed)) st.allowed[k] = st.allowed[k].filter((x) => x !== s); commit(); renderAll(); syncRunStage(); }));
+    $("#addStage").onclick = () => { const v = $("#newStage").value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"); if (!v) return; if (st.order.includes(v)) return toast("That stage exists"); st.order.push(v); st.allowed[v] = []; commit(); renderAll(); syncRunStage(); };
+  }
+}
+
+/* ---------------- Test runner ---------------- */
+function testLead(stage) {
+  const i = Math.max(0, wf.stages.order.indexOf(stage));
+  const at = (s) => wf.stages.order.indexOf(s);
+  const lead = { id: "lead_7c1e5a90", stage, first_name: "Dana", handle: "@coastal.fit.studio", platform: "instagram", conversation_id: "conv_ig_8841",
+    email: i >= at("CONTACT_CAPTURED") && at("CONTACT_CAPTURED") >= 0 ? "dana@coastalfit.co" : null,
+    phone: i >= at("CONTACT_CAPTURED") && at("CONTACT_CAPTURED") >= 0 ? "+15125550142" : null,
+    call_at: i >= at("CALL_BOOKED") && at("CALL_BOOKED") >= 0 ? new Date(Date.now() + 26 * 3600e3).toISOString().replace(/\.\d+Z$/, "Z") : null,
+    customer_at: i >= at("CUSTOMER") && at("CUSTOMER") >= 0 ? new Date(Date.now() - 50 * 3600e3).toISOString().replace(/\.\d+Z$/, "Z") : null,
+    last_message: null, sms_opt_out: false, dm_opt_out: false, stage_history: [{ stage, at: new Date().toISOString() }] };
+  return lead;
+}
+function syncRunStage() {
+  const sel_ = $("#runTrigger"), n = node(sel_.value);
+  $("#runStage").innerHTML = wf.stages.order.map((s) => `<option ${n?.config.testStage === s ? "selected" : ""}>${esc(s)}</option>`).join("");
+}
+function renderRunBar() {
+  const trig = wf.nodes.filter(isTrigger); const cur = $("#runTrigger").value;
+  $("#runTrigger").innerHTML = trig.map((n) => `<option value="${esc(n.id)}" ${n.id === cur ? "selected" : ""}>${esc(n.name)}</option>`).join("") || `<option value="">No triggers</option>`;
+  $("#runBtn").disabled = !trig.length || running;
+  syncRunStage();
+}
+$("#runTrigger").onchange = syncRunStage;
+$("#runStage").onchange = (ev) => { const n = node($("#runTrigger").value); if (n) { n.config.testStage = ev.target.value; commit(); } };
+$("#modeDry").onclick = () => setMode("dry"); $("#modeLive").onclick = () => setMode("live");
+function setMode(m) {
+  if (m === "live" && runMode !== "live") {
+    const urls = wf.nodes.filter((n) => n.type === "action.http").map((n) => envMap()[n.config.urlEnv]).filter(Boolean);
+    toast(urls.length ? `Live: actions POST to the ${new Set(urls).size} URL(s) set in Environment` : "Live mode: set CRM/AOP/SMS URLs in Environment first; empty ones are only recorded");
+  }
+  runMode = m; $("#modeDry").setAttribute("aria-pressed", m === "dry"); $("#modeLive").setAttribute("aria-pressed", m === "live");
+}
+$("#runCollapse").onclick = () => { const c = $("#runp").classList.toggle("collapsed"); $("#runCollapse").textContent = c ? "▸" : "▾"; };
+$("#runClear").onclick = () => { runStatus = {}; hotEdges.clear(); lastRun = null; renderNodes(); $("#runlog").innerHTML = `<div class="empty">Cleared.</div>`; $("#runSummary").textContent = ""; };
+$("#runBtn").onclick = () => runTest();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function logEntry(e) {
+  const log = $("#runlog"); if (log.querySelector(".empty")) log.innerHTML = "";
+  const div = document.createElement("div"); div.className = `le ${e.status}${e.final ? " final" : ""}`;
+  div.innerHTML = `<span class="st">${RUN_MARK[e.status] || "•"}</span><span class="who" ${e.node ? `data-sel="${esc(e.node.id)}"` : ""}>${esc(e.node ? e.node.name : e.who || "")}</span><span>${esc(e.summary)}</span><span class="ms">${e.ms != null ? e.ms + " ms" : ""}</span>${e.data !== undefined ? `<details><summary>${esc(e.dataLabel || "Details")}</summary><pre>${esc(typeof e.data === "string" ? e.data : pretty(e.data))}</pre></details>` : ""}`;
+  div.querySelector("[data-sel]")?.addEventListener("click", () => select({ kind: "node", id: e.node.id }));
+  log.appendChild(div); log.scrollTop = log.scrollHeight;
+}
+async function runTest() {
+  const start = node($("#runTrigger").value); if (!start || running) return;
+  if ($("#runp").classList.contains("collapsed")) $("#runCollapse").click();
+  running = true; $("#runBtn").disabled = true; $("#runBtn").textContent = "Running…";
+  runStatus = {}; hotEdges.clear(); renderNodes(); $("#runlog").innerHTML = "";
+  const t0 = performance.now();
+  const ctx = { trigger: null, lead: testLead(start.config.testStage || wf.stages.order[0]), steps: {}, env: envMap(), now: new Date().toISOString() };
+  const outbox = [], sent = new Set();
+  logEntry({ status: "ok", who: "Test lead", summary: `${ctx.lead.id} at ${ctx.lead.stage} · ${runMode === "dry" ? "dry run: nothing leaves this page" : "live: actions POST to Environment URLs"}`, data: clone(ctx.lead), dataLabel: "Lead at start" });
+  let queue = [start.id], steps = 0, errors = 0;
+  const ran = new Set();
+  while (queue.length && steps < 80) {
+    const id = queue.shift(); if (ran.has(id)) continue;
+    const n = node(id); if (!n) continue;
+    // Wait for every incoming branch that is still going to run (fan-in).
+    ran.add(id); steps++;
+    runStatus[id] = "running"; renderNodes(); await sleep(260);
+    const t = performance.now(); let r;
+    try { r = await execNode(n, ctx, { outbox, sent, start }); } catch (e) { r = { status: "error", summary: "Crashed: " + e.message }; }
+    r.ms = Math.round(performance.now() - t);
+    runStatus[id] = r.status === "warn" ? "ok" : r.status; if (r.status === "error") errors++;
+    logEntry({ ...r, node: n });
+    if (r.status === "ok" || r.status === "warn" || (r.status === "skip" && r.continue)) {
+      const ports = r.ports ?? [0];
+      const next = wf.edges.filter((e) => e.from === id && ports.includes(e.port)).sort((a, b) => node(a.to).y - node(b.to).y);
+      next.forEach((e) => hotEdges.add(e.id)); queue.push(...next.map((e) => e.to));
+    }
+    renderNodes();
+  }
+  const dur = Math.round(performance.now() - t0);
+  logEntry({ status: errors ? "error" : "ok", final: true, who: "Result", summary: `${steps} block${steps === 1 ? "" : "s"} ran · ${outbox.length} outbound request${outbox.length === 1 ? "" : "s"} · lead ended at ${ctx.lead.stage}${errors ? ` · ${errors} error${errors === 1 ? "" : "s"}` : ""}`, data: { lead: ctx.lead, steps: ctx.steps, outbox }, dataLabel: "Final lead, step outputs and outbox" });
+  $("#runSummary").textContent = `${errors ? "✕" : "✓"} ${steps} steps · ${outbox.length} sent · ${dur} ms`;
+  running = false; $("#runBtn").disabled = false; $("#runBtn").textContent = "▶ Run";
+  setTimeout(() => { hotEdges.clear(); renderEdges(); }, 2500);
+}
+
+function fmtWhen(ms) { return new Date(ms).toISOString().replace(/\.\d+Z$/, "Z"); }
+const UNIT_MS = { minute: 60e3, hour: 3600e3, day: 86400e3 };
+async function execNode(n, ctx, run) {
+  const c = n.config;
+  if (!isTrigger(n) && c.runIf) { const r = evalCond(c.runIf, ctx); if (!r.ok) return { status: "skip", summary: `Skipped: run-if is false (${r.text})` }; }
+  switch (n.type) {
+    case "trigger.webhook": {
+      if (n.id !== run.start.id) return { status: "skip", summary: "Another trigger started this run" };
+      const raw = JSON.stringify(c.sample), secret = ctx.env[c.signature.secretEnv];
+      const sig = await signBody(c.signature.scheme, secret, raw);
+      if (c.schema) { const errs = validate(c.schema, c.sample); if (errs.length) return { status: "error", summary: `400 Rejected: event fails schema (${errs[0]})`, data: errs, dataLabel: "Schema errors" }; }
+      ctx.trigger = clone(c.sample);
+      const idem = c.idempotencyKey ? getPath(c.sample, c.idempotencyKey) : null;
+      const warnSecret = c.signature.scheme !== "none" && !secret;
+      return { status: warnSecret ? "warn" : "ok", summary: `${c.method} ${c.path} · ${c.signature.scheme === "none" ? "unsigned" : `signature ${warnSecret ? "computed with an EMPTY secret" : "valid"} (${c.signature.header})`} · schema ✓${idem ? ` · first time seeing ${idem}` : ""}`,
+        data: { headers: { "content-type": "application/json", ...(sig ? { [c.signature.header]: sig } : {}) }, body: c.sample }, dataLabel: "Request received" };
+    }
+    case "trigger.schedule":
+      if (n.id !== run.start.id) return { status: "skip", summary: "Another trigger started this run" };
+      ctx.trigger = { tick: ctx.now };
+      return { status: "ok", summary: `Tick at ${ctx.now.slice(11, 19)} UTC · checking 1 lead (test lead)` };
+    case "logic.lead": {
+      const before = clone(ctx.lead);
+      if (c.mode !== "update") {
+        const v = resolve(c.value, ctx);
+        if (v == null || v === "") return { status: "error", summary: `Nothing to match on: ${c.value} is empty` };
+        const match = String(ctx.lead[c.matchBy] ?? "") === String(v);
+        if (!match && c.mode === "find") return { status: "stop", summary: `No lead with ${c.matchBy} = ${JSON.stringify(v)}; event ignored (200)` };
+        if (!match) { ctx.lead[c.matchBy] = v; }
+        var how = match ? `Found ${ctx.lead.id} by ${c.matchBy}` : `Created lead with ${c.matchBy} = ${JSON.stringify(v)}`;
+      }
+      const set = resolve(c.set || {}, ctx), changed = [];
+      for (const [k, v] of Object.entries(set)) if (v !== undefined && v !== null && v !== "" && JSON.stringify(ctx.lead[k]) !== JSON.stringify(v)) { ctx.lead[k] = v; changed.push(k); }
+      if (c.mode === "update" || n.type === "logic.lead") ctx.steps[n.key] = clone(ctx.lead);
+      return { status: "ok", summary: `${how ? how + " · " : ""}${changed.length ? "set " + changed.join(", ") : "no field changes"}`, data: { before, after: ctx.lead }, dataLabel: "Lead before / after" };
+    }
+    case "logic.router": {
+      for (let i = 0; i < c.branches.length; i++) { const r = evalCond(c.branches[i].when, ctx); if (r.ok) return { status: "ok", summary: `→ ${c.branches[i].label}`, ports: [i], data: r.text, dataLabel: "Why" }; }
+      if (c.fallback) return { status: "ok", summary: "→ Otherwise (no branch matched)", ports: [c.branches.length] };
+      return { status: "stop", summary: "No branch matched; this path ends", data: c.branches.map((b) => `${b.label}: ${evalCond(b.when, ctx).text}`).join("\n"), dataLabel: "Conditions" };
+    }
+    case "logic.filter": { const r = evalCond(c.when, ctx); return r.ok ? { status: "ok", summary: "Passed", data: r.text, dataLabel: "Why" } : { status: "stop", summary: "Filtered out; this path ends", data: r.text, dataLabel: "Why" }; }
+    case "logic.stage": {
+      const from = ctx.lead.stage;
+      if (from === c.to) return { status: "skip", continue: true, summary: `Already at ${c.to}; no change, no CRM update` };
+      if (!(wf.stages.allowed[from] || []).includes(c.to)) return { status: "skip", continue: true, summary: `Ignored: ${from} → ${c.to} isn't an allowed move` };
+      ctx.lead.stage = c.to; ctx.lead.stage_history = [...(ctx.lead.stage_history || []), { stage: c.to, at: ctx.now }];
+      if (c.to === "CUSTOMER") ctx.lead.customer_at ||= ctx.now;
+      const req = { target: "crm", url: ctx.env.CRM_WEBHOOK_URL || "(CRM_WEBHOOK_URL empty)", body: { event: "pipeline.stage", data: { external_id: ctx.lead.id, stage: c.to }, sent_at: ctx.now }, sent: false };
+      run.outbox.push(req);
+      return { status: "ok", summary: `${from} → ${c.to} · mirrored to the CRM`, data: req, dataLabel: "CRM pipeline.stage" };
+    }
+    case "logic.delay": {
+      const anchor = c.anchor ? resolve(c.anchor, ctx) : ctx.now;
+      const base = Date.parse(anchor);
+      if (isNaN(base)) return { status: "stop", summary: `Can't wait: ${c.anchor} is ${JSON.stringify(anchor ?? null)}, not a date` };
+      const due = base + (c.relation === "before" ? -1 : 1) * c.amount * UNIT_MS[c.unit];
+      const inPast = due <= Date.now();
+      return { status: "ok", summary: inPast ? `Due since ${fmtWhen(due)}; continues now` : `Would wait until ${fmtWhen(due)} (skipped in test)` };
+    }
+    case "logic.transform": { const out = resolve(c.mapping, ctx); ctx.steps[n.key] = out; return { status: "ok", summary: `Built steps.${n.key} (${Object.keys(out || {}).length} fields)`, data: out, dataLabel: "Output" }; }
+    case "ai.agent": {
+      const input = resolve(c.input, ctx), context = resolve(c.context, ctx);
+      const errs = validate(c.schema, c.mock);
+      if (errs.length) return { status: "error", summary: `Agent output fails its schema: ${errs[0]}`, data: errs };
+      ctx.steps[n.key] = clone(c.mock);
+      await sleep(250);
+      const brief = c.mock.intent ? `intent ${c.mock.intent}${c.mock.handoff_to_human ? " · handed to a human" : ""}` : `${Object.keys(c.mock).length} fields`;
+      return { status: "ok", summary: `${c.model} → ${brief} · output schema ✓ (test output)`, data: { request: { model: c.model, system: c.system.slice(0, 160) + (c.system.length > 160 ? "…" : ""), input, context, output_schema: "(see Output schema tab)" }, output: c.mock }, dataLabel: "Model call and answer" };
+    }
+    case "action.http": {
+      const body = resolve(c.body, ctx);
+      if (c.schema) { const errs = validate(c.schema, body); if (errs.length) return { status: "error", summary: `Not sent: body fails payload schema (${errs[0]})`, data: { body, errors: errs } }; }
+      const tplName = body?.data?.template || body?.template || body?.event || body?.action || n.key;
+      const onceKey = ctx.lead.id + "|" + c.target + "|" + tplName;
+      if (c.once && run.sent.has(onceKey)) return { status: "skip", continue: true, summary: `Already sent ${tplName} to this lead` };
+      run.sent.add(onceKey);
+      const raw = JSON.stringify(body), url = ctx.env[c.urlEnv];
+      const headers = { "content-type": "application/json" };
+      if (c.sign) headers["x-signature"] = await hmacHex(ctx.env.OUTBOUND_SIGNING_SECRET, raw);
+      const req = { target: c.target, method: c.method, url: url || `(${c.urlEnv} empty)`, headers, body };
+      if (runMode === "dry" || !url) { run.outbox.push({ ...req, sent: false }); return { status: "ok", summary: `${c.method} ${c.target.toUpperCase()} ${tplName} · recorded to outbox${runMode === "live" && !url ? ` (${c.urlEnv} empty)` : ""}`, data: req, dataLabel: "Request" }; }
+      try {
+        const res = await fetch(url, { method: c.method, headers, body: raw, signal: AbortSignal.timeout(10000) });
+        run.outbox.push({ ...req, sent: true, status: res.status });
+        return { status: res.ok ? "ok" : "error", summary: `${c.method} ${url} → ${res.status}`, data: { ...req, response: (await res.text()).slice(0, 2000) }, dataLabel: "Request and response" };
+      } catch (e) {
+        run.outbox.push({ ...req, sent: false, error: e.message });
+        return { status: "error", summary: `Couldn't reach ${url}: ${e.name === "TimeoutError" ? "timed out" : "network or CORS error (the endpoint must allow requests from this page)"}`, data: req };
+      }
+    }
+    case "action.redacted":
+      return { status: "ok", summary: "Handed off to the private account builder", data: { lead_id: ctx.lead.id, profile: Object.values(ctx.steps).find((s) => s && s.business_name) || null }, dataLabel: "Hand-off" };
+  }
+  return { status: "ok", summary: "Done" };
+}
+
+/* ---------------- Top bar, menus, import/export ---------------- */
+function updateTop() {
+  $("#wfName").value !== wf.meta.name && document.activeElement !== $("#wfName") && ($("#wfName").value = wf.meta.name);
+  $("#undoBtn").disabled = hIdx <= 0; $("#redoBtn").disabled = hIdx >= history.length - 1;
+  const iss = allIssues(), e = iss.filter((i) => i.level === "error").length, w = iss.length - e;
+  const b = $("#issuesBtn"); b.dataset.n = e; b.textContent = e ? `✕ ${e} problem${e === 1 ? "" : "s"}` : w ? `✓ Valid · ${w} note${w === 1 ? "" : "s"}` : "✓ Valid";
+  $("#verLabel").textContent = `${wf.nodes.length} blocks · ${wf.edges.length} connections`;
+  $("#savedLabel").textContent = savedAt ? `Saved in this browser ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+}
+$("#wfName").oninput = (ev) => { wf.meta.name = ev.target.value; }; $("#wfName").onchange = () => { commit(); if (!sel) renderInspector(); };
+$("#undoBtn").onclick = undo; $("#redoBtn").onclick = redo;
+$("#issuesBtn").onclick = () => {
+  const iss = allIssues().sort((a, b) => (a.level === b.level ? 0 : a.level === "error" ? -1 : 1));
+  openModal(`<h2>${iss.length ? "Problems and notes" : "No problems found"}</h2><p class="muted" style="margin:0">Checked: connections, loops, webhook paths and secrets, JSON Schemas, sample events, conditions, stage rules and environment variables.</p>
+    <div class="list">${iss.map((i, k) => `<button class="issue ${i.level}" data-k="${k}"><span class="i">${i.level === "error" ? "✕" : "!"}</span><span>${i.node ? `<b>${esc(i.node.name)}</b> · ` : ""}${esc(i.msg)}</span></button>`).join("")}</div><div class="row" style="justify-content:flex-end"><button id="mClose">Close</button></div>`);
+  $$("[data-k]", $("#modal")).forEach((b) => (b.onclick = () => { const i = iss[+b.dataset.k]; closeModal(); if (i.node) { select({ kind: "node", id: i.node.id }); centerOn(i.node); } }));
+  $("#mClose").onclick = closeModal;
+};
+function centerOn(n) { const r = vp.getBoundingClientRect(); view.x = r.width / 2 - (n.x + NODE_W / 2) * view.k; view.y = r.height / 2 - (n.y + HEAD_H / 2) * view.k; applyView(); save(); }
+const fileMenu = $("#fileMenu");
+$("#fileBtn").onclick = (ev) => { ev.stopPropagation(); fileMenu.classList.toggle("open"); };
+document.addEventListener("click", (ev) => { if (!fileMenu.contains(ev.target)) fileMenu.classList.remove("open"); });
+fileMenu.querySelector(".menu-list").onclick = (ev) => {
+  const a = ev.target.closest("[data-act]")?.dataset.act; if (!a) return; fileMenu.classList.remove("open");
+  if (a === "export") download(`${slug(wf.meta.name)}.workflow.json`, pretty(exportable()), "application/json");
+  if (a === "copy") navigator.clipboard?.writeText(pretty(exportable())).then(() => toast("Workflow JSON copied"));
+  if (a === "env") download(".env.example", wf.env.map((e) => `${e.key}=${e.secret ? "" : e.value}`).join("\n") + "\n", "text/plain");
+  if (a === "import") $("#fileInput").click();
+  if (a === "pipeline") { tab.__wf = "overview"; select(null); }
+  if (a === "theme") { const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark"; localStorage.setItem(STORE + ":theme", document.documentElement.dataset.theme); }
+  if (a === "reset" && confirm("Replace this canvas with the original pipeline? You can undo.")) { wf = defaultWorkflow(); sel = null; commit(); renderAll(); fit(); }
+  if (a === "blank" && confirm("Clear the canvas? You can undo.")) { wf = blankWorkflow(); sel = null; commit(); renderAll(); fit(); }
+};
+function exportable() { const o = clone(wf); o.meta.exported_at = new Date().toISOString(); o.env = o.env.map((e) => (e.secret ? { ...e, value: e.value && !/^dev-|_dev$/.test(e.value) ? "" : e.value } : e)); return o; }
+function download(name, text, type) { const u = URL.createObjectURL(new Blob([text], { type })); const a = Object.assign(document.createElement("a"), { href: u, download: name }); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); toast(`Downloaded ${name}`); }
+$("#fileInput").onchange = async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!d || !Array.isArray(d.nodes) || !Array.isArray(d.edges) || !d.stages || !Array.isArray(d.env)) throw new Error("not a workflow file (needs nodes, edges, stages, env)");
+    for (const n of d.nodes) { if (!TYPE_CAT[n.type]) throw new Error(`unknown block type "${n.type}"`); if (typeof n.x !== "number" || typeof n.y !== "number" || !n.id) throw new Error("a block is missing id or position"); n.key ||= slug(n.name || n.id); n.config ||= {}; }
+    const ids = new Set(d.nodes.map((n) => n.id)); d.edges = d.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+    d.meta ||= { name: f.name.replace(/\.json$/, "") };
+    wf = d; sel = null; commit(); renderAll(); fit(); toast(`Imported ${d.nodes.length} blocks`);
+  } catch (e) { toast("Import failed: " + e.message); }
+};
+
+function openModal(html) { $("#modal").innerHTML = html; $("#modalBg").classList.add("open"); }
+function closeModal() { $("#modalBg").classList.remove("open"); }
+$("#modalBg").onclick = (ev) => { if (ev.target.id === "modalBg") closeModal(); };
+let toastT; function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
+
+/* Keyboard */
+document.addEventListener("keydown", (ev) => {
+  const typing = !!ev.target.matches?.("input, textarea, select, [contenteditable]");
+  const mod = ev.metaKey || ev.ctrlKey;
+  if (ev.key === "Escape") { if ($("#modalBg").classList.contains("open")) return closeModal(); if (!typing) select(null); }
+  if (typing) return;
+  if (mod && ev.key.toLowerCase() === "z") { ev.preventDefault(); ev.shiftKey ? redo() : undo(); }
+  else if (mod && ev.key.toLowerCase() === "y") { ev.preventDefault(); redo(); }
+  else if (mod && ev.key.toLowerCase() === "d" && sel?.kind === "node") { ev.preventDefault(); duplicateNode(sel.id); }
+  else if ((ev.key === "Delete" || ev.key === "Backspace") && sel) { ev.preventDefault(); sel.kind === "node" ? removeNode(sel.id) : removeEdge(sel.id); }
+  else if (mod && ev.key === "Enter") { ev.preventDefault(); runTest(); }
+});
+
+/* Canvas tools, narrow-screen drawers */
+$("#zoomIn").onclick = () => zoomAt(1.2); $("#zoomOut").onclick = () => zoomAt(1 / 1.2); $("#fitBtn").onclick = fit; $("#tidyBtn").onclick = tidy;
+$("#palToggle").onclick = () => $("#palette").classList.toggle("open");
+function closeDrawers() { $("#palette").classList.remove("open"); }
+function openInspectorNarrow() { if (matchMedia("(max-width: 860px)").matches) insp.classList.add("open"); }
+
+function renderAll() { renderNodes(); renderInspector(); renderRunBar(); updateTop(); applyView(); }
+
+/* Boot */
+(function boot() {
+  // In the repo (and GitHub Pages) the overview lives at apps/showcase/; on os.genlimitless.com it is one level up.
+  if (/\/apps\/builder\/(index\.html)?$/.test(location.pathname)) $("#overviewLink").href = "../showcase/index.html";
+  const th = localStorage.getItem(STORE + ":theme"); if (th) document.documentElement.dataset.theme = th;
+  const had = load();
+  history = [snap()]; hIdx = 0;
+  renderPalette(); renderAll();
+  if (!had) requestAnimationFrame(fit);
+  window.addEventListener("resize", () => applyView());
+})();
+</script>
+</body></html>
