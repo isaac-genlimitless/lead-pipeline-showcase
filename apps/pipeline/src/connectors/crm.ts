@@ -5,6 +5,7 @@ import { getDb } from "../db";
 import { nowIso } from "../lib/clock";
 import { signedPost } from "../lib/outbound";
 import type { Lead } from "../core/leads";
+import type { Channel, Step } from "../core/sequences";
 import type { Stage } from "../core/stages";
 
 const post = (event: string, data: object, summary: string, leadId: string) =>
@@ -38,30 +39,42 @@ export const crm = {
     post("pipeline.stage", { external_id: lead.id, stage }, `CRM pipeline.stage ${stage}`, lead.id),
 
   /**
-   * Send an email template through the CRM. Each (lead, template) is sent at most once;
-   * returns false if it was already sent. A send the CRM rejects is not recorded, so the
-   * sequence job tries it again on its next tick.
+   * Send an email template through the CRM now. Each (lead, template) is sent at most once;
+   * returns false if it was already sent. A send the CRM rejects is not recorded and throws,
+   * so the webhook that triggered it fails and the provider's retry sends it.
    */
   async sendEmail(lead: Lead, template: string, vars: Record<string, unknown> = {}) {
     const r = getDb().prepare("INSERT OR IGNORE INTO sends (lead_id, channel, template, at) VALUES (?, 'email', ?, ?)")
       .run(lead.id, template, nowIso());
     if (r.changes === 0) return false;
-    const { ok } = await post("email.send", { external_id: lead.id, to: lead.email, template, vars: { first_name: lead.first_name, ...vars } },
+    const { ok, status } = await post("email.send", { external_id: lead.id, to: lead.email, template, vars: { first_name: lead.first_name, ...vars } },
       `CRM email.send ${template}`, lead.id);
-    if (!ok) forgetSends(lead.id, [template], "email");
-    return ok;
+    if (!ok) {
+      forgetSends(lead.id, [template], "email");
+      throw new Error(`CRM rejected email.send ${template} for ${lead.id} (${status})`);
+    }
+    return true;
   },
 
-  /** Stop every email and SMS the CRM still has queued or scheduled for this lead. */
-  cancelSequences: (lead: Lead, reason: string) =>
-    command(lead, "cancel-sales", "sequence.cancel", { channels: ["email", "sms"], sequences: "all", reason },
-      "CRM sequence.cancel: all queued email + SMS"),
+  /**
+   * Stop messages the CRM has scheduled for this lead: every sequence or the named ones, on both
+   * channels unless narrowed. `key` makes it happen once (e.g. once per cancelled booking).
+   */
+  cancelSequences: (lead: Lead, o: { sequences: "all" | readonly string[]; channels?: Channel[]; reason: string; key: string }) => {
+    const channels = o.channels ?? ["email", "sms"];
+    const which = o.sequences === "all" ? "all" : o.sequences.join(" + ");
+    return command(lead, o.key, "sequence.cancel", { sequences: o.sequences, channels, reason: o.reason },
+      `CRM sequence.cancel ${which} (${channels.join(" + ")}): ${o.reason}`);
+  },
 
-  /** Enrol the lead in a CRM sequence, e.g. the onboarding emails and texts after a purchase. */
-  startSequence: (lead: Lead, sequence: string, vars: Record<string, unknown> = {}) =>
-    command(lead, `start:${sequence}`, "sequence.start",
-      { sequence, channels: ["email", "sms"], to: lead.email, phone: lead.phone, sms_opt_out: !!lead.sms_opt_out, vars: { first_name: lead.first_name, ...vars } },
-      `CRM sequence.start ${sequence}`),
+  /**
+   * Hand the CRM a sequence to run: each step is a template, a channel and the exact time to
+   * send it. The pipeline decides the times when the trigger fires; the CRM sends on time.
+   */
+  startSequence: (lead: Lead, sequence: string, steps: Step[], vars: Record<string, unknown>, key: string) =>
+    command(lead, key, "sequence.start",
+      { sequence, to: lead.email, phone: lead.phone, steps, vars: { first_name: lead.first_name, ...vars } },
+      `CRM sequence.start ${sequence}: ${steps.map((s) => (s.channel === "sms" ? "sms " : "") + s.template).join(", ")}`),
 };
 
 /** Let these templates go out again, e.g. a rebooked call gets its own confirmation and reminders. */

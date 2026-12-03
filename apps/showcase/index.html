@@ -215,7 +215,7 @@ footer a { color: var(--ink); }
       <div class="tab-body" id="p-body"></div>
     </aside>
   </div>
-  <footer>Source: <a href="https://github.com/isaac-genlimitless/lead-pipeline-showcase">github.com/isaac-genlimitless/lead-pipeline-showcase</a>. Repo layout: <code>apps/pipeline</code> (webhook server, connectors, AI schemas, lead state, jobs), <code>apps/showcase</code> (this page, served from GitHub Pages) and <code>apps/builder</code> (the pipeline builder). Account-builder internals are redacted.</footer>
+  <footer>Source: <a href="https://github.com/isaac-genlimitless/lead-pipeline-showcase">github.com/isaac-genlimitless/lead-pipeline-showcase</a>. Repo layout: <code>apps/pipeline</code> (webhook server, connectors, AI schemas, lead state, sequences), <code>apps/showcase</code> (this page, served from GitHub Pages) and <code>apps/builder</code> (the pipeline builder). Account-builder internals are redacted.</footer>
 </div>
 
 <!-- ============ code snippets (plain text, highlighted at runtime) ============ -->
@@ -337,8 +337,7 @@ async function callTool<T extends z.ZodType>(opts: {
 
 <script type="text/plain" id="code-core">// src/core/stages.ts
 export const STAGES = [
-  "OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED",
-  "CALL_DONE", "CUSTOMER", "ONBOARDED",
+  "OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER", "ONBOARDED",
 ] as const;
 export type Stage = (typeof STAGES)[number];
 
@@ -347,8 +346,7 @@ export const ALLOWED: Record<Stage, Stage[]> = {
   OUTREACH_SENT:    ["REPLIED"],
   REPLIED:          ["CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER"], // booked or paid via a forwarded link
   CONTACT_CAPTURED: ["CALL_BOOKED", "CUSTOMER"],
-  CALL_BOOKED:      ["CALL_DONE", "CUSTOMER"],
-  CALL_DONE:        ["CUSTOMER"],
+  CALL_BOOKED:      ["CUSTOMER"],
   CUSTOMER:         ["ONBOARDED"],
   ONBOARDED:        [],
 };
@@ -403,61 +401,63 @@ export const crm = {
     return true;
   },
 
-  /** Stop every email and SMS the CRM still has queued or scheduled for this lead. */
-  cancelSequences: (lead: Lead, reason: string) =>
-    command(lead, "cancel-sales", "sequence.cancel", { channels: ["email", "sms"], sequences: "all", reason },
-      "CRM sequence.cancel: all queued email + SMS"),
+  /** Stop scheduled messages: every sequence or the named ones, both channels unless narrowed. */
+  cancelSequences: (lead: Lead, o: { sequences: "all" | readonly string[]; channels?: Channel[]; reason: string; key: string }) => {
+    const channels = o.channels ?? ["email", "sms"];
+    return command(lead, o.key, "sequence.cancel", { sequences: o.sequences, channels, reason: o.reason }, /* summary */);
+  },
 
-  /** Enrol the lead in a CRM sequence, e.g. the onboarding emails and texts after a purchase. */
-  startSequence: (lead: Lead, sequence: string, vars: Record<string, unknown> = {}) =>
-    command(lead, `start:${sequence}`, "sequence.start",
-      { sequence, channels: ["email", "sms"], to: lead.email, phone: lead.phone, sms_opt_out: !!lead.sms_opt_out, vars: { first_name: lead.first_name, ...vars } },
-      `CRM sequence.start ${sequence}`),
+  /** Hand the CRM a sequence: each step is a template, a channel and the exact time to send it. */
+  startSequence: (lead: Lead, sequence: string, steps: Step[], vars: Record<string, unknown>, key: string) =>
+    command(lead, key, "sequence.start",
+      { sequence, to: lead.email, phone: lead.phone, steps, vars: { first_name: lead.first_name, ...vars } }, /* summary */),
 };
 
 // command(): sent once per lead, recorded only after the CRM accepts it; a rejection throws
 // so the inbound webhook fails and the provider's retry runs it again.</script>
 
-<script type="text/plain" id="code-email">// src/jobs/sequences.ts
-// A lead's stage is the switch: each stage has its own sequence, so once someone pays
-// (CUSTOMER) the sales sequences simply stop applying to them.
-
-/** The whole flow in one place: what goes out, and when. */
-export const SEQUENCES = {
-  // CALL_BOOKED: relative to the call time.
-  reminder24h: { template: "reminder-24h", before: DAY },
-  reminder1h: { template: "reminder-1h", before: HOUR }, // also sent as an SMS
-  callDoneAfter: 45 * MINUTE, // the call is assumed finished this long after it starts
-
-  // CALL_DONE: day 1 goes out right after the call, then one per day.
-  followUps: { templates: ["post-call-day-1", "post-call-day-2", "post-call-day-3", "post-call-day-4"], every: DAY },
-
-  // CUSTOMER / ONBOARDED: relative to the purchase.
-  checkIn: { template: "welcome-check-in", after: 2 * DAY },
+<script type="text/plain" id="code-email">// src/core/sequences.ts
+// Timed messages, decided the moment something happens. Nothing in the pipeline polls or
+// keeps a clock: when a trigger fires, it works out when each later message is due and hands
+// the CRM a sequence with those exact send times. The CRM sends each step at its time, and a
+// later trigger (a reschedule, a cancellation, a payment) cancels what no longer applies.
+export const TIMING = {
+  reminder24hBefore: DAY,
+  reminder1hBefore: HOUR,
+  callLength: 45 * MINUTE, // follow-ups start this long after the call starts
+  followUpEvery: DAY,
+  checkInAfter: 2 * DAY, // after the purchase
 } as const;
 
-/** Runs every minute in production; the demo calls it after moving the clock. Returns what it did. */
-export async function tick(): Promise<string[]> {
-  const actions: string[] = [];
-  for (const { id } of leads.all()) {
-    // Re-read: a webhook may have moved this lead (e.g. to CUSTOMER) since the list was loaded.
-    const lead = leads.findById(id);
-    if (!lead) continue;
-    // …
-    try {
-      if (lead.stage === "CALL_BOOKED") await callBooked(lead, did);
-      else if (lead.stage === "CALL_DONE") await callDone(lead, did);
-      else if (lead.stage === "CUSTOMER" || lead.stage === "ONBOARDED") await customer(lead, did);
-    } catch (err) {
-      // One bad lead must not stop everyone else's reminders.
-      emit({ dir: "job", source: "jobs", leadId: id, summary: `sequence failed for ${id}: ${(err as Error).message}` });
-    }
+/** Call booked: a day-before email, then an email and a text an hour before. */
+export function callReminders(lead: Lead, callAt: string, bookedAt: Date): Step[] {
+  const call = Date.parse(callAt), booked = bookedAt.getTime();
+  const steps: Step[] = [];
+  // Booked inside the last 24h: the confirmation just went out, so "see you tomorrow" would be noise.
+  if (booked < call - TIMING.reminder24hBefore) {
+    steps.push({ channel: "email", template: "reminder-24h", send_at: at(call - TIMING.reminder24hBefore) });
   }
-  return actions;
+  // Booked inside the last hour: the 1h reminder goes out straight away.
+  const oneHour = at(Math.max(call - TIMING.reminder1hBefore, booked));
+  steps.push({ channel: "email", template: "reminder-1h", send_at: oneHour });
+  if (canText(lead)) steps.push({ channel: "sms", template: "reminder-1h", send_at: oneHour });
+  return steps;
+}
+
+/** Call booked: four daily follow-ups once the call is over. Paying cancels whatever is left. */
+export function postCall(callAt: string): Step[] {
+  const first = Date.parse(callAt) + TIMING.callLength;
+  return FOLLOW_UPS.map((template, i) => ({ channel: "email", template, send_at: at(first + i * TIMING.followUpEvery) }));
+}
+
+/** Paid: the check-in two days later. The welcome email and text go out immediately, not here. */
+export function onboarding(paidAt: Date): Step[] {
+  return [{ channel: "email", template: "welcome-check-in", send_at: at(paidAt.getTime() + TIMING.checkInAfter) }];
 }</script>
 
 <script type="text/plain" id="code-sms">// src/connectors/sms.ts
-// Outbound webhook to the SMS provider (Twilio in the example config).
+// Outbound webhook to the SMS provider (Twilio in the example config), for texts sent the
+// moment something happens. Scheduled texts (the 1h call reminder) are steps in a CRM sequence.
 export const SMS_TEMPLATES = {
   "reminder-1h": "Hi {{first_name}}, quick reminder: our call starts in an hour. Reply STOP to opt out.",
   welcome: "Welcome aboard, {{first_name}}! Check your email for your setup link. Reply STOP to opt out.",
@@ -479,10 +479,14 @@ export async function sendSms(lead: Lead, template: SmsTemplate) {
 }</script>
 
 <script type="text/plain" id="code-calendly">// src/webhooks/calendly.ts
-// Calendly reports a reschedule as a cancellation of the old invitee plus a new booking,
-// in either order, so each booking is tracked by its invitee uri (lead.call_uri).
-/** Everything that belongs to one booking. Cleared on cancel so the next booking gets its own. */
-const PER_BOOKING = ["booking-confirmed", "reminder-24h", "reminder-1h"] as const;
+// A booking schedules everything that call needs, right then: the confirmation goes out, and the
+// CRM gets the reminder and follow-up sequences with their send times. A cancellation or
+// reschedule cancels them. Calendly reports a reschedule as a cancellation of the old invitee
+// plus a new booking, in either order, so each booking is tracked by its invitee uri (lead.call_uri).
+
+/** Stop the reminders and follow-ups of one booking. Keyed by its uri, so it happens once. */
+const cancelCall = (lead: Lead, uri: string, reason: string) =>
+  crm.cancelSequences(lead, { sequences: CALL_SEQUENCES, reason, key: `cancel-call:${uri}` });
 
 app.post("/", async (c) => {
   const evt = await readSigned(c, verify, Body);
@@ -491,49 +495,30 @@ app.post("/", async (c) => {
   return once(c, "calendly", `${evt.event}:${evt.payload.uri}`, () => handle(c, evt));
 });
 
-async function handle(c: Context, evt: Event) {
-  const { event, payload } = evt;
-  // The lead id we put in the booking link comes back as utm_content; email is the fallback.
-  const utm = payload.tracking?.utm_content;
-  const lead = (utm ? leads.findById(utm) : null) ?? leads.findByEmail(payload.email);
-  if (!lead) {
-    emit({ dir: "in", source: "calendly", summary: `Calendly ${event} for unknown lead ${payload.email}`, data: evt });
-    return c.json({ ok: true, note: "no matching lead" });
-  }
-  emit({ dir: "in", source: "calendly", leadId: lead.id, summary: `Calendly ${event} ${payload.email}`, data: evt });
-
-  if (event === "invitee.canceled") await canceled(lead, payload);
-  else await created(lead, payload);
-  return c.json({ ok: true });
-}
-
 async function created(lead: Lead, payload: Event["payload"]) {
   const rebooking = lead.stage === "CALL_BOOKED";
-  // A booking that arrives after the call or the purchase changes nothing, so it gets no confirmation.
+  // A booking that arrives after the purchase changes nothing, so it gets no confirmation.
   if (!rebooking && !(await advance(lead.id, "CALL_BOOKED")).changed) return;
 
-  const call_at = payload.scheduled_event.start_time;
-  if (rebooking) forgetSends(lead.id, PER_BOOKING);
-  forgetSends(lead.id, ["rebook-link"]); // a later cancellation should offer the link again
-  const updated = leads.update(lead.id, {
-    call_at, call_uri: payload.uri, call_booked_at: nowIso(),
-    first_name: lead.first_name ?? firstNameOf(payload.name),
-    email: lead.email ?? payload.email,
-  })!;
+  // A new booking replaces the old one. (The same uri again is Calendly retrying this booking.)
+  if (rebooking && lead.call_uri !== payload.uri) {
+    if (lead.call_uri) await cancelCall(lead, lead.call_uri, "rescheduled");
+    forgetSends(lead.id, ["booking-confirmed"]);
+  }
+  // … (store call_at, call_uri, contact details)
   await crm.sendEmail(updated, "booking-confirmed", { call_at });
+  await crm.startSequence(updated, "call-reminders", callReminders(updated, call_at, now()), { call_at }, `start:call-reminders:${payload.uri}`);
+  await crm.startSequence(updated, "post-call", postCall(call_at), { call_at }, `start:post-call:${payload.uri}`);
 }
 
 async function canceled(lead: Lead, payload: Event["payload"]) {
   // Only the booking we're tracking counts: a late cancel of a call that was already moved,
-  // or a cancel after the call or the purchase, changes nothing.
+  // or a cancel after the purchase, changes nothing.
   const current = lead.stage === "CALL_BOOKED" && (!lead.call_uri || lead.call_uri === payload.uri);
-  if (!current) {
-    emit({ dir: "state", source: "calendly", leadId: lead.id, summary: "cancellation of a booking that is no longer current; ignored" });
-    return;
-  }
-  // With no call time the sequence job sends no reminders and never marks the call done.
+  if (!current) return; // … (logged as ignored)
+  await cancelCall(lead, payload.uri, payload.rescheduled ? "rescheduled" : "canceled");
   leads.update(lead.id, { call_at: null, call_uri: null, call_booked_at: null });
-  forgetSends(lead.id, PER_BOOKING);
+  forgetSends(lead.id, ["booking-confirmed"]);
   // A reschedule's new booking is on its way; only a real cancellation gets the rebook link.
   if (!payload.rescheduled) {
     await crm.sendEmail(lead, "rebook-link", { booking_url: `${env.CALENDLY_URL}?utm_content=${lead.id}` });
@@ -542,8 +527,8 @@ async function canceled(lead: Lead, payload: Event["payload"]) {
 
 <script type="text/plain" id="code-stripe">// src/webhooks/stripe.ts
 // A paid checkout turns the lead into a customer and switches them from sales to onboarding:
-// the CRM is told to cancel every email and SMS it still has queued, then to start the
-// onboarding sequence. The pipeline's own sales emails stop too (the sequence job keys on stage).
+// the CRM is told to cancel every email and SMS it still has scheduled (call reminders,
+// post-call follow-ups), then to start the onboarding sequence. Welcome email + text go out now.
 // With delayed methods such as ACH, checkout completes unpaid and the money arrives later as
 // checkout.session.async_payment_succeeded, so "completed" alone is not a payment.
 const PAID_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
@@ -584,8 +569,8 @@ async function handle(c: Context, evt: z.infer<typeof Body>) {
   // retries the event, and the retry (which finds the lead already CUSTOMER) picks up from there.
   // Cancel first, so no sales email or text can go out after the onboarding ones begin.
   const onboarding_url = onboardingLink(lead.id);
-  await crm.cancelSequences(customer, `payment ${evt.id}`);
-  await crm.startSequence(customer, "onboarding", { onboarding_url });
+  await crm.cancelSequences(customer, { sequences: "all", reason: `payment ${evt.id}`, key: "cancel-sales" });
+  await crm.startSequence(customer, "onboarding", onboarding(now()), { onboarding_url }, "start:onboarding");
   await crm.sendEmail(customer, "welcome-start-onboarding", { onboarding_url });
   await sendSms(customer, "welcome");
   return c.json({ ok: true });
@@ -675,13 +660,14 @@ const NODES = {
     payload: {"event_id": "aop_evt_1002", "type": "message.received", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "text": "Honestly no, new sign-ups have been slow since the summer. What do you do exactly?", "received_at": "2026-12-01T15:20:45Z"} },
   calendly: { x: 30,  y: 190, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Calendly", sub: "booking link + booked events", code: "code-calendly",
     file: "src/webhooks/calendly.ts", endpoint: "POST /webhooks/calendly",
-    does: `<p>The AI sends the prospect a Calendly link. When they book, Calendly fires <code>invitee.created</code>. The pipeline moves the lead to <b>CALL_BOOKED</b>, sends a confirmation email, and the timed job sends the reminders.</p>
-      <p>45 minutes after the call time, a job marks the call done. That starts the 4-day follow-up emails.</p>`,
+    does: `<p>The AI sends the prospect a Calendly link. When they book, Calendly fires <code>invitee.created</code>, and everything that call needs is set up right then:</p>
+      <ul><li>The lead moves to <b>CALL_BOOKED</b> and gets the confirmation email.</li><li><code>sequence.start call-reminders</code>: the CRM gets the 24-hour and 1-hour emails and the 1-hour text, each with its send time.</li><li><code>sequence.start post-call</code>: four daily follow-ups, the first 45 minutes after the call starts.</li></ul>
+      <p>A cancellation or reschedule sends <code>sequence.cancel</code> for that booking's sequences; a reschedule then schedules new ones for the new time.</p>`,
     payload: {"event": "invitee.created", "created_at": "2026-12-01T16:05:33.000000Z", "payload": {"uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", "email": "dana@coastalfit.co", "name": "Dana Ruiz", "scheduled_event": {"name": "Growth Call", "start_time": "2026-12-03T17:00:00Z"}, "tracking": {"utm_source": "instagram", "utm_content": "lead_7c1e5a90"}}} },
   stripe:   { x: 30,  y: 330, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Stripe", sub: "checkout.session.completed", code: "code-stripe",
     file: "src/webhooks/stripe.ts", endpoint: "POST /webhooks/stripe",
     does: `<p>When the lead pays, Stripe calls the pipeline. This is the switch in the whole flow:</p>
-      <ul><li>The lead moves to <b>CUSTOMER</b>, so the pipeline's own sales emails stop on the next tick.</li><li>A <code>sequence.cancel</code> webhook tells the CRM to cancel every email and SMS it still has queued for them.</li><li>A <code>sequence.start</code> webhook enrols them in the CRM's onboarding sequence.</li><li>The welcome email goes out with a private link to the onboarding chat, and a welcome SMS.</li></ul>
+      <ul><li>The lead moves to <b>CUSTOMER</b>.</li><li>A <code>sequence.cancel</code> webhook tells the CRM to cancel every email and SMS still scheduled for them: call reminders and post-call follow-ups.</li><li>A <code>sequence.start</code> webhook starts the CRM's onboarding sequence (the check-in two days later).</li><li>The welcome email goes out with a private link to the onboarding chat, and a welcome SMS.</li></ul>
       <p>If the CRM rejects the cancel, the webhook fails and Stripe's retry finishes the job, so onboarding never starts while sales messages are still queued.</p>
       <p>In the showcase this replays a recorded test-mode event. Nothing is charged.</p>`,
     payload: {"id": "evt_1QdXyZ2eZvKYlo2C0aBcDeFg", "object": "event", "type": "checkout.session.completed", "created": 1796410800, "livemode": false, "data": {"object": {"id": "cs_test_a1B2c3D4e5F6g7H8", "object": "checkout.session", "mode": "payment", "payment_status": "paid", "amount_total": 199700, "currency": "usd", "client_reference_id": "lead_7c1e5a90", "customer_details": {"email": "dana@coastalfit.co", "name": "Dana Ruiz", "phone": "+15125550142"}}}} },
@@ -697,27 +683,27 @@ const NODES = {
       <li><b>Contact extractor:</b> spots an email or phone number in the reply and puts it in <code>contact</code>, which is what triggers the CRM upsert.</li>
       <li><b>Intake agent:</b> turns the onboarding chat into an <code>IntakeProfile</code> for the account builder.</li></ul>`,
     payload: {"tool": "reply", "input": {"message": "Sorry to hear that. We set up the whole lead flow for studios like yours. Easiest is a quick call. What's the best email to send the link to?", "intent": "interested", "handoff_to_human": false}} },
-  core:     { x: 400, y: 190, w: 200, h: 210, kind: "core", tag: "PIPELINE CORE", title: "Pipeline Core", sub: "webhook router · lead state · jobs", code: "code-core",
+  core:     { x: 400, y: 190, w: 200, h: 210, kind: "core", tag: "PIPELINE CORE", title: "Pipeline Core", sub: "webhook router · lead state", code: "code-core",
     file: "src/core/stages.ts · src/core/leadMachine.ts", endpoint: "Hono app · src/server.ts",
     does: `<p>The hub. Every webhook comes in here and every outbound call leaves from here. It keeps one row per lead with a single <b>stage</b>:</p>
-      <p><code>OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CALL_DONE → CUSTOMER → ONBOARDED</code></p>
+      <p><code>OUTREACH_SENT → REPLIED → CONTACT_CAPTURED → CALL_BOOKED → CUSTOMER → ONBOARDED</code></p>
       <p>Stages only move forward. A repeated or late webhook can't restart a sequence or send a sales email to someone who already paid.</p>
-      <p>A job that runs every minute sends whatever emails and texts are due for each lead's stage.</p>`,
+      <p>Nothing runs on a timer. Every change starts with a webhook, and a message that is due later is scheduled in the CRM by the webhook that makes it due.</p>`,
     payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "call_uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", "call_booked_at": "2026-12-01T16:05:33Z", "sms_opt_out": false, "business": null} },
   crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "contacts · stages · email", code: "code-crm",
     file: "src/connectors/crm.ts", endpoint: "→ CRM_WEBHOOK_URL",
     does: `<p>The CRM is the record people look at. The pipeline sends it six kinds of events:</p>
       <ul><li><code>contact.upsert</code>: email, phone, social handle</li><li><code>conversation.log</code>: every DM in and out</li><li><code>pipeline.stage</code>: keeps the CRM pipeline matched to the lead's stage</li><li><code>email.send</code>: which email template to send</li><li><code>sequence.cancel</code>: on payment, cancel every queued email and SMS</li><li><code>sequence.start</code>: then start the onboarding sequence</li></ul>`,
     payload: {"event": "contact.upsert", "data": {"external_id": "lead_7c1e5a90", "email": "dana@coastalfit.co", "phone": "+15125550142", "first_name": "Dana", "source": "instagram", "social_handle": "@coastal.fit.studio"}, "sent_at": "2026-12-01T15:41:10Z"} },
-  email:    { x: 800, y: 190, w: 170, h: 66, kind: "out", tag: "OUTBOUND · VIA CRM", title: "Email", sub: "reminders · follow-up · welcome", code: "code-email",
-    file: "src/jobs/sequences.ts", endpoint: "→ CRM email.send",
-    does: `<p>Emails go out through the CRM webhook. The pipeline decides which email and when, based on the lead's stage:</p>
-      <ul><li><b>Booked:</b> confirmation, 24-hour and 1-hour reminders</li><li><b>Call done:</b> one follow-up a day for 4 days</li><li><b>Customer:</b> welcome email with the onboarding chat link, then a check-in</li></ul>
-      <p>Because the stage changes the moment Stripe reports a purchase, nobody gets a sales email after they've paid.</p>`,
-    payload: {"event": "email.send", "data": {"external_id": "lead_7c1e5a90", "to": "dana@coastalfit.co", "template": "post-call-day-2", "vars": {"first_name": "Dana"}}, "sent_at": "2026-12-04T17:46:00Z"} },
+  email:    { x: 800, y: 190, w: 170, h: 66, kind: "out", tag: "OUTBOUND · VIA CRM", title: "Email", sub: "sent now · scheduled", code: "code-email",
+    file: "src/core/sequences.ts", endpoint: "→ CRM email.send · sequence.start",
+    does: `<p>Emails go out through the CRM, decided by the trigger that makes them due:</p>
+      <ul><li><b>Sent the moment it happens:</b> booking confirmation, rebook link, welcome email with the onboarding chat link.</li><li><b>Scheduled by the booking:</b> 24-hour and 1-hour reminders, then one follow-up a day for 4 days after the call.</li><li><b>Scheduled by the payment:</b> a check-in two days later.</li></ul>
+      <p>The pipeline hands the CRM each step with its send time and never polls. A payment, reschedule or cancellation cancels what no longer applies.</p>`,
+    payload: {"event": "sequence.start", "data": {"external_id": "lead_7c1e5a90", "sequence": "call-reminders", "to": "dana@coastalfit.co", "phone": "+15125550142", "steps": [{"channel": "email", "template": "reminder-24h", "send_at": "2026-12-02T17:00:00.000Z"}, {"channel": "email", "template": "reminder-1h", "send_at": "2026-12-03T16:00:00.000Z"}, {"channel": "sms", "template": "reminder-1h", "send_at": "2026-12-03T16:00:00.000Z"}], "vars": {"first_name": "Dana", "call_at": "2026-12-03T17:00:00Z"}}, "sent_at": "2026-12-01T16:05:34Z"} },
   sms:      { x: 800, y: 330, w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "SMS", sub: "reminders + welcome text", code: "code-sms",
     file: "src/connectors/sms.ts", endpoint: "→ SMS_WEBHOOK_URL",
-    does: `<p>A webhook to the SMS provider. Two texts in the flow: the 1-hour call reminder, and the welcome text after purchase.</p>
+    does: `<p>Two texts in the flow. The welcome text after purchase goes straight to the SMS provider. The 1-hour call reminder is a step in the CRM's <code>call-reminders</code> sequence, scheduled at booking.</p>
       <p>Anyone who replies STOP is opted out, and the pipeline checks that before every send.</p>`,
     payload: {"to": "+15125550142", "body": "Welcome aboard, Dana! Check your email for your setup link. Reply STOP to opt out.", "external_id": "lead_7c1e5a90", "template": "welcome"} },
   builder:  { x: 800, y: 460, w: 170, h: 66, kind: "red", tag: "REDACTED", title: "Account Builder", sub: "GenLimitless provisioning", code: "code-builder",
@@ -757,14 +743,12 @@ const STEPS = [
     hops: [["aop-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← AOP reply from @coastal.fit.studio: Sure, dana@coastalfit.co or 512-555-0142"], ["aib", "AI ReplyDraft intent=interested contact=email+phone"], ["outb", "→ CRM contact.upsert dana@coastalfit.co"], ["stb", "● stage REPLIED → CONTACT_CAPTURED"], ["outb", "→ CRM pipeline.stage CONTACT_CAPTURED"]] },
   { t: "Day 0 · 15:41", title: "Booking link sent", d: "The AI sends the Calendly link through the AOP.", stage: "CONTACT_CAPTURED", focus: "calendly",
     hops: [["aop-core", true]], log: [["outb", "→ AOP send_message → @coastal.fit.studio"]] },
-  { t: "Day 0 · 16:05", title: "Call booked", d: "Calendly webhook. Confirmation email; the timed job sends the reminders.", stage: "CALL_BOOKED", focus: "calendly",
-    hops: [["cal-core", false], ["core-crm", false], ["crm-email", false]], log: [["inb", "← Calendly invitee.created dana@coastalfit.co"], ["stb", "● stage CONTACT_CAPTURED → CALL_BOOKED"], ["outb", "→ CRM pipeline.stage CALL_BOOKED"], ["outb", "→ CRM email.send booking-confirmed"]] },
-  { t: "Day 2 · 17:00", title: "Reminders", d: "24h and 1h emails, plus a 1h SMS.", stage: "CALL_BOOKED", focus: "sms",
-    hops: [["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["outb", "→ CRM email.send reminder-24h"], ["outb", "→ CRM email.send reminder-1h"], ["outb", "→ SMS reminder-1h → +15125550142"]] },
-  { t: "Day 2 · 17:45", title: "Follow-up emails", d: "Call done. One follow-up email a day, up to 4 days.", stage: "CALL_DONE", focus: "email",
-    hops: [["core-crm", false], ["crm-email", false]], log: [["stb", "● stage CALL_BOOKED → CALL_DONE"], ["outb", "→ CRM pipeline.stage CALL_DONE"], ["outb", "→ CRM email.send post-call-day-1"], ["outb", "→ CRM email.send post-call-day-2"]] },
-  { t: "Day 4 · 14:20", title: "They buy", d: "Stripe webhook. CRM cancels all queued sales email + SMS, starts onboarding; welcome email + SMS.", stage: "CUSTOMER", focus: "stripe",
-    hops: [["stripe-core", false], ["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["inb", "← Stripe checkout completed dana@coastalfit.co"], ["stb", "● stage CALL_DONE → CUSTOMER"], ["outb", "→ CRM pipeline.stage CUSTOMER"], ["outb", "→ CRM sequence.cancel: all queued email + SMS"], ["outb", "→ CRM sequence.start onboarding"], ["outb", "→ CRM email.send welcome-start-onboarding"], ["outb", "→ SMS welcome → +15125550142"]] },
+  { t: "Day 0 · 16:05", title: "Call booked", d: "Calendly webhook. Confirmation email now; reminders and follow-ups scheduled in the CRM with their send times.", stage: "CALL_BOOKED", focus: "calendly",
+    hops: [["cal-core", false], ["core-crm", false], ["crm-email", false]], log: [["inb", "← Calendly invitee.created dana@coastalfit.co"], ["stb", "● stage CONTACT_CAPTURED → CALL_BOOKED"], ["outb", "→ CRM pipeline.stage CALL_BOOKED"], ["outb", "→ CRM email.send booking-confirmed"], ["outb", "→ CRM sequence.start call-reminders: reminder-24h, reminder-1h, sms reminder-1h"], ["outb", "→ CRM sequence.start post-call: post-call-day-1 … day-4"]] },
+  { t: "Day 1 – 3", title: "CRM sends on schedule", d: "The CRM sends the reminders and follow-ups at the times the booking set. The pipeline isn't involved.", stage: "CALL_BOOKED", focus: "email",
+    hops: [["crm-email", false]], log: [["jobb", "CRM sends reminder-24h (Dec 2, 17:00)"], ["jobb", "CRM sends reminder-1h + text (Dec 3, 16:00)"], ["jobb", "CRM sends post-call-day-1, day-2"]] },
+  { t: "Day 4 · 14:20", title: "They buy", d: "Stripe webhook. CRM cancels the remaining follow-ups and anything else scheduled, starts onboarding; welcome email + SMS now.", stage: "CUSTOMER", focus: "stripe",
+    hops: [["stripe-core", false], ["core-crm", false], ["crm-email", false], ["core-sms", false]], log: [["inb", "← Stripe checkout completed dana@coastalfit.co"], ["stb", "● stage CALL_BOOKED → CUSTOMER"], ["outb", "→ CRM pipeline.stage CUSTOMER"], ["outb", "→ CRM sequence.cancel all (email + sms)"], ["outb", "→ CRM sequence.start onboarding: welcome-check-in"], ["outb", "→ CRM email.send welcome-start-onboarding"], ["outb", "→ SMS welcome → +15125550142"]] },
   { t: "Day 5 · 10:22", title: "Onboarding chat", d: "Customer finishes the chat. AI builds the IntakeProfile.", stage: "CUSTOMER", focus: "bot",
     hops: [["bot-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← onboarding chat finished (14 turns)"], ["aib", "AI IntakeProfile Coastal Fit Studio"], ["outb", "→ CRM contact.upsert dana@coastalfit.co"]] },
   { t: "Day 5 · 10:23", title: "Account built", d: "Hand-off to the account builder (redacted). Customer sees what's next.", stage: "ONBOARDED", focus: "builder",
@@ -798,7 +782,7 @@ for (const [id, n] of Object.entries(NODES)) {
   const tt = el("text", { class: "title", x: n.x + 14, y: n.y + 41 }, g); tt.textContent = n.title;
   const st = el("text", { class: "sub", x: n.x + 14, y: n.y + 57 }, g); st.textContent = n.sub;
   if (id === "core") {
-    const stages = ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CALL_DONE", "CUSTOMER", "ONBOARDED"];
+    const stages = ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER", "ONBOARDED"];
     stages.forEach((s, i) => {
       const t = el("text", { class: "sub stage-row", "data-stage": s, x: n.x + 14, y: n.y + 86 + i * 16, style: "font-family: var(--f-mono); font-size: 10.5px" }, g);
       t.textContent = "○ " + s;
@@ -907,7 +891,7 @@ function log(t, kind, text) {
 }
 function setStage(stage) {
   $("status").textContent = "Lead stage: " + stage;
-  const order = ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CALL_DONE", "CUSTOMER", "ONBOARDED"];
+  const order = ["OUTREACH_SENT", "REPLIED", "CONTACT_CAPTURED", "CALL_BOOKED", "CUSTOMER", "ONBOARDED"];
   const idx = order.indexOf(stage);
   document.querySelectorAll(".stage-row").forEach((t) => {
     const i = order.indexOf(t.dataset.stage);

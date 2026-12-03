@@ -16,7 +16,7 @@ test("stages only move forward and every change is mirrored to the CRM", async (
   const lead = leads.upsertByHandle("instagram", "@a", "conv_1");
   assert.equal(lead.stage, "OUTREACH_SENT");
   assert.equal((await advance(lead.id, "REPLIED")).changed, true);
-  assert.equal((await advance(lead.id, "CALL_DONE")).changed, false, "can't skip ahead");
+  assert.equal((await advance(lead.id, "ONBOARDED")).changed, false, "can't skip ahead");
   assert.equal((await advance(lead.id, "OUTREACH_SENT")).changed, false, "can't go back");
   const stages = outbox("crm").filter((o) => o.event === "pipeline.stage").map((o) => o.data.stage);
   assert.deepEqual(stages, ["REPLIED"]);

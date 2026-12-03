@@ -33,7 +33,10 @@ const lead = await runStory(async (step, i) => {
 const emails = outbox("crm").filter((o) => o.event === "email.send").map((o) => o.data.template);
 const texts = outbox("sms").map((o) => o.template);
 console.log(`\n\x1b[1mDone.\x1b[0m ${lead.handle} is ${lead.stage}.`);
-console.log(`Emails sent: ${emails.join(", ")}`);
-console.log(`Texts sent:  ${texts.join(", ")}`);
-console.log(`DMs sent:    ${outbox("aop").length}`);
+const sequences = outbox("crm").filter((o) => o.event.startsWith("sequence."))
+  .map((o) => o.event === "sequence.start" ? `start ${o.data.sequence}` : `cancel ${o.data.sequences === "all" ? "all" : o.data.sequences.join(" + ")}`);
+console.log(`Emails sent now: ${emails.join(", ")}`);
+console.log(`CRM sequences:   ${sequences.join(", ")}`);
+console.log(`Texts sent now:  ${texts.join(", ")}`);
+console.log(`DMs sent:        ${outbox("aop").length}`);
 if (!live) process.exit(0);

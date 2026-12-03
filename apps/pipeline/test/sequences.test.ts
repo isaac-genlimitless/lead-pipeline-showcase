@@ -1,173 +1,185 @@
-import { test, beforeEach, mock } from "node:test";
+// Timed messages are scheduled by the trigger that makes them due, never by a poller:
+// a booking hands the CRM its reminders and follow-ups, a reschedule or cancellation cancels
+// them, and a payment cancels everything left and starts onboarding.
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fresh } from "./helpers";
-import { tick, SEQUENCES } from "../src/jobs/sequences";
-import { leads } from "../src/core/leads";
+import { existsSync, readFileSync } from "node:fs";
+import { fresh, fixture, postWebhook } from "./helpers";
+import { env } from "../src/config";
 import { advance } from "../src/core/leadMachine";
-import { crm } from "../src/connectors/crm";
+import { leads } from "../src/core/leads";
+import { callReminders, onboarding, postCall } from "../src/core/sequences";
+import { DAY, HOUR, MINUTE, setClock } from "../src/lib/clock";
 import { outbox } from "../src/lib/outbound";
-import { recent } from "../src/lib/events";
-import { DAY, HOUR, MINUTE, advanceClock, now, setClock } from "../src/lib/clock";
 
-beforeEach(() => fresh());
+beforeEach(() => fresh("2026-12-01T15:00:00Z"));
 
-const at = (ms: number) => setClock(new Date(ms));
-const emails = () => outbox("crm").filter((o) => o.event === "email.send").map((o) => o.data.template as string);
+const CALL = "2026-12-03T17:00:00Z"; // the start_time in the Calendly fixture
+const NEW_URI = "https://api.calendly.com/scheduled_events/NEW/invitees/NEW";
 
-/** A lead whose call is `callIn` ms from the (fixed) current time, booked right now. */
-async function booked(handle: string, callIn: number, extra: { phone?: string; sms_opt_out?: boolean } = {}) {
-  const lead = leads.upsertByHandle("instagram", handle, `conv_${handle}`);
-  leads.update(lead.id, { email: `${handle}@x.co`, first_name: "Sam", ...extra });
+const withLead = (name: string, id: string, patch: (o: any) => void = () => {}) => {
+  const o = JSON.parse(fixture(name).replaceAll("{{lead_id}}", id));
+  patch(o);
+  return o;
+};
+const crmOut = (event: string) => outbox("crm").filter((o) => o.event === event);
+const starts = (sequence?: string) => crmOut("sequence.start").filter((o) => !sequence || o.data.sequence === sequence);
+const cancels = () => crmOut("sequence.cancel");
+const emails = (t: string) => crmOut("email.send").filter((o) => o.data.template === t);
+const steps = (o: any) => o.data.steps.map((s: any) => `${s.channel} ${s.template} @ ${s.send_at}`);
+const iso = (ms: number) => new Date(ms).toISOString();
+
+async function captured(extra: { phone?: string | null; sms_opt_out?: boolean } = {}) {
+  const lead = leads.upsertByHandle("instagram", "@x", "conv_x");
+  leads.update(lead.id, { email: "dana@coastalfit.co", phone: "+15125550142", first_name: "Dana", ...extra });
   await advance(lead.id, "REPLIED");
   await advance(lead.id, "CONTACT_CAPTURED");
-  const callAt = now().getTime() + callIn;
-  await advance(lead.id, "CALL_BOOKED", { call_at: new Date(callAt).toISOString() });
-  return { id: lead.id, callAt };
+  return lead.id;
 }
+const book = (id: string, patch?: (o: any) => void) => postWebhook("calendly", withLead("calendly-invitee-created.json", id, patch));
+const cancel = (id: string, patch?: (o: any) => void) => postWebhook("calendly", withLead("calendly-invitee-canceled.json", id, patch));
 
-test("24h and 1h reminders go out at the right times, once each, and emit job events", async () => {
-  const { id, callAt } = await booked("a", 3 * DAY);
-  assert.deepEqual(await tick(), []);
-
-  at(callAt - DAY - MINUTE);
-  assert.deepEqual(await tick(), []);
-  at(callAt - DAY);
-  assert.deepEqual(await tick(), [`${id} email reminder-24h`]);
-  assert.deepEqual(await tick(), [], "second tick in the same window does nothing");
-
-  at(callAt - HOUR - MINUTE);
-  assert.deepEqual(await tick(), []);
-  at(callAt - HOUR);
-  assert.deepEqual(await tick(), [`${id} email reminder-1h`]);
-  assert.deepEqual(await tick(), []);
-
-  assert.deepEqual(emails(), ["reminder-24h", "reminder-1h"]);
-  const jobEvents = recent().filter((e) => e.dir === "job" && e.source === "jobs");
-  assert.deepEqual(jobEvents.map((e) => e.summary), [`${id} email reminder-24h`, `${id} email reminder-1h`]);
+test("nothing polls: the server starts no timer and there is no job module", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(main, /setInterval|setTimeout|tick/);
+  assert.equal(existsSync(new URL("../src/jobs", import.meta.url)), false);
 });
 
-test("the 1h text needs a phone and is skipped after STOP", async () => {
-  const withPhone = await booked("p", 3 * DAY, { phone: "+15125550100" });
-  await booked("nophone", 3 * DAY);
-  await booked("stopped", 3 * DAY, { phone: "+15125550101", sms_opt_out: true });
+test("a booking schedules the reminders and follow-ups in the CRM, with exact send times", async () => {
+  const id = await captured();
+  assert.equal((await book(id)).status, 200);
 
-  at(withPhone.callAt - HOUR);
-  const actions = await tick();
-  assert.ok(actions.includes(`${withPhone.id} sms reminder-1h`));
-  assert.equal(actions.filter((a) => a.includes("sms")).length, 1);
-  assert.equal(actions.filter((a) => a.endsWith("email reminder-1h")).length, 3, "everyone still gets the email");
-
-  const texts = outbox("sms");
-  assert.equal(texts.length, 1);
-  assert.equal(texts[0].to, "+15125550100");
-
-  await tick();
-  assert.equal(outbox("sms").length, 1, "never texted twice");
+  const call = Date.parse(CALL);
+  assert.equal(emails("booking-confirmed").length, 1, "the confirmation goes out immediately");
+  const [reminders] = starts("call-reminders");
+  assert.equal(reminders.data.external_id, id);
+  assert.equal(reminders.data.vars.call_at, CALL);
+  assert.deepEqual(steps(reminders), [
+    `email reminder-24h @ ${iso(call - DAY)}`,
+    `email reminder-1h @ ${iso(call - HOUR)}`,
+    `sms reminder-1h @ ${iso(call - HOUR)}`,
+  ]);
+  const [followUps] = starts("post-call");
+  assert.deepEqual(steps(followUps), [1, 2, 3, 4].map((n) => `email post-call-day-${n} @ ${iso(call + 45 * MINUTE + (n - 1) * DAY)}`));
+  assert.equal(leads.findById(id)!.stage, "CALL_BOOKED", "the stage only changes on a trigger");
 });
 
-test("a same-day booking skips the 24h reminder", async () => {
-  const { callAt } = await booked("sameday", 23 * HOUR);
-  assert.deepEqual(await tick(), [], "inside 24h of the call but booked too late for a day-before reminder");
-  at(callAt - HOUR);
-  await tick();
-  assert.deepEqual(emails(), ["reminder-1h"]);
+test("a repeated booking event schedules nothing twice", async () => {
+  const id = await captured();
+  await book(id);
+  assert.deepEqual(await (await book(id)).json(), { ok: true, duplicate: true });
+  assert.equal(starts().length, 2);
+  assert.equal(emails("booking-confirmed").length, 1);
 });
 
-test("the call is marked done 45 minutes after it starts, and day 1 follows in the same tick", async () => {
-  const { id, callAt } = await booked("done", 2 * HOUR);
-  at(callAt + SEQUENCES.callDoneAfter - MINUTE);
-  await tick();
-  assert.equal(leads.findById(id)!.stage, "CALL_BOOKED");
+test("reminder rules: same-day bookings skip the 24h email, last-minute ones get the 1h straight away, no phone or STOP means no text", () => {
+  const lead = { phone: "+15125550142", sms_opt_out: false } as any;
+  const call = Date.parse(CALL);
+  const names = (s: ReturnType<typeof callReminders>) => s.map((x) => `${x.channel} ${x.template}`);
 
-  at(callAt + SEQUENCES.callDoneAfter);
-  assert.deepEqual(await tick(), [`${id} stage CALL_DONE`, `${id} email post-call-day-1`]);
-  assert.equal(leads.findById(id)!.stage, "CALL_DONE");
-  assert.equal(outbox("crm").filter((o) => o.event === "pipeline.stage" && o.data.stage === "CALL_DONE").length, 1);
+  assert.deepEqual(names(callReminders(lead, CALL, new Date(call - 23 * HOUR))), ["email reminder-1h", "sms reminder-1h"]);
+  const late = callReminders(lead, CALL, new Date(call - 20 * MINUTE));
+  assert.equal(late[0].send_at, iso(call - 20 * MINUTE), "booked inside the hour: send now, not in the past");
+  assert.deepEqual(names(callReminders({ ...lead, phone: null }, CALL, new Date(call - 3 * DAY))), ["email reminder-24h", "email reminder-1h"]);
+  assert.deepEqual(names(callReminders({ ...lead, sms_opt_out: true }, CALL, new Date(call - 3 * DAY))), ["email reminder-24h", "email reminder-1h"]);
+  assert.equal(postCall(CALL).length, 4);
+  assert.deepEqual(onboarding(new Date(call)), [{ channel: "email", template: "welcome-check-in", send_at: iso(call + 2 * DAY) }]);
 });
 
-test("follow-ups go out one per day, days 1 to 4", async () => {
-  const { id, callAt } = await booked("f", 2 * HOUR);
-  const doneAt = callAt + SEQUENCES.callDoneAfter;
-  at(doneAt);
-  await tick();
-
-  at(doneAt + 12 * HOUR);
-  assert.deepEqual(await tick(), []);
-  for (const n of [2, 3, 4]) {
-    at(doneAt + (n - 1) * DAY);
-    assert.deepEqual(await tick(), [`${id} email post-call-day-${n}`]);
-  }
-  at(doneAt + 10 * DAY);
-  assert.deepEqual(await tick(), [], "sequence ends after day 4");
-  assert.deepEqual(emails().filter((t) => t.startsWith("post-call")), ["post-call-day-1", "post-call-day-2", "post-call-day-3", "post-call-day-4"]);
+test("a cancellation cancels that call's sequences and sends the rebook link", async () => {
+  const id = await captured();
+  await book(id);
+  await cancel(id);
+  const [c] = cancels();
+  assert.deepEqual(c.data.sequences, ["call-reminders", "post-call"]);
+  assert.deepEqual(c.data.channels, ["email", "sms"]);
+  assert.equal(c.data.reason, "canceled");
+  assert.equal(emails("rebook-link").length, 1);
+  assert.equal(leads.findById(id)!.call_at, null);
 });
 
-test("after missed ticks only the latest due follow-up is sent", async () => {
-  const { id, callAt } = await booked("missed", 2 * HOUR);
-  at(callAt + SEQUENCES.callDoneAfter);
-  await advance(id, "CALL_DONE"); // the tick that would have sent day 1 never ran
+test("a reschedule (cancel first) cancels the old schedule and starts one for the new time", async () => {
+  const id = await captured();
+  await book(id);
+  await cancel(id, (o) => { o.payload.rescheduled = true; });
+  await book(id, (o) => { o.payload.uri = NEW_URI; o.payload.scheduled_event.start_time = "2026-12-08T17:00:00Z"; });
 
-  advanceClock(2 * DAY + HOUR);
-  assert.deepEqual(await tick(), [`${id} email post-call-day-3`]);
-  advanceClock(30 * DAY);
-  assert.deepEqual(await tick(), [`${id} email post-call-day-4`]);
-  assert.deepEqual(emails(), ["post-call-day-3", "post-call-day-4"], "days 1 and 2 are skipped for good");
+  assert.equal(cancels().length, 1);
+  assert.equal(cancels()[0].data.reason, "rescheduled");
+  assert.equal(emails("rebook-link").length, 0, "a reschedule is not a cancellation");
+  const [, second] = starts("call-reminders");
+  assert.equal(second.data.vars.call_at, "2026-12-08T17:00:00Z");
+  assert.equal(second.data.steps.at(-1).send_at, iso(Date.parse("2026-12-08T17:00:00Z") - HOUR));
+  assert.equal(emails("booking-confirmed").length, 2, "the new time gets its own confirmation");
 });
 
-test("buying on day 2 stops the follow-ups; the check-in arrives 2 days after purchase", async () => {
-  const { id, callAt } = await booked("buyer", 2 * HOUR);
-  const doneAt = callAt + SEQUENCES.callDoneAfter;
-  at(doneAt);
-  await tick();
-  at(doneAt + DAY);
-  await tick();
+test("a reschedule (new booking first) cancels the old schedule once; the late cancel is ignored", async () => {
+  const id = await captured();
+  await book(id);
+  await book(id, (o) => { o.payload.uri = NEW_URI; o.payload.scheduled_event.start_time = "2026-12-08T17:00:00Z"; });
+  await cancel(id, (o) => { o.payload.rescheduled = true; });
 
-  at(doneAt + DAY + 3 * HOUR);
+  assert.equal(cancels().length, 1);
+  assert.deepEqual(cancels()[0].data.sequences, ["call-reminders", "post-call"]);
+  assert.equal(starts("call-reminders").length, 2);
+  assert.equal(leads.findById(id)!.call_uri, NEW_URI);
+  assert.equal(leads.findById(id)!.call_at, "2026-12-08T17:00:00Z");
+});
+
+test("a payment cancels everything still queued and starts onboarding with the check-in", async () => {
+  const id = await captured();
+  await book(id);
+  setClock("2026-12-05T14:20:00Z");
+  await postWebhook("stripe", withLead("stripe-checkout-completed.json", id));
+
+  const events = outbox("crm").map((o) => o.event + (o.data.sequence ? ` ${o.data.sequence}` : ""));
+  const cancelAt = events.indexOf("sequence.cancel"), onboardAt = events.indexOf("sequence.start onboarding");
+  assert.ok(cancelAt > events.indexOf("sequence.start post-call") && onboardAt > cancelAt, events.join(", "));
+  assert.equal(cancels()[0].data.sequences, "all");
+  assert.deepEqual(steps(starts("onboarding")[0]), [`email welcome-check-in @ ${iso(Date.parse("2026-12-05T14:20:00Z") + 2 * DAY)}`]);
+});
+
+test("a booking after paying schedules nothing", async () => {
+  const id = await captured();
   await advance(id, "CUSTOMER");
-  const boughtAt = now().getTime();
-
-  at(doneAt + 3 * DAY);
-  assert.deepEqual(await tick(), [], "no day 3 for a paying customer");
-  at(boughtAt + 2 * DAY - MINUTE);
-  assert.deepEqual(await tick(), []);
-
-  at(boughtAt + 2 * DAY);
-  await advance(id, "ONBOARDED"); // onboarding finishing doesn't cancel the check-in
-  assert.deepEqual(await tick(), [`${id} email welcome-check-in`]);
-  assert.deepEqual(await tick(), []);
-  assert.deepEqual(emails(), ["post-call-day-1", "post-call-day-2", "welcome-check-in"]);
+  await book(id);
+  assert.equal(starts().length, 0);
 });
 
-test("a lead that pays before the call gets no reminders", async () => {
-  const { id, callAt } = await booked("early", 36 * HOUR); // inside the 24h window, before the 2-day check-in
-  await advance(id, "CUSTOMER");
-  at(callAt - DAY);
-  assert.deepEqual(await tick(), []);
-  at(callAt - HOUR);
-  assert.deepEqual(await tick(), []);
-  assert.deepEqual(emails(), []);
-});
-
-test("one lead failing does not stop the others", async () => {
-  const bad = await booked("bad", 3 * DAY);
-  const good = await booked("good", 3 * DAY);
-  const send = crm.sendEmail;
-  mock.method(crm, "sendEmail", (lead: Parameters<typeof send>[0], template: string) => {
-    if (lead.id === bad.id) throw new Error("CRM exploded");
-    return send.call(crm, lead, template);
-  });
+test("asking to stop cancels any texts the CRM has queued", async () => {
+  const { ai, resetAi } = await import("../src/ai");
+  const id = await captured();
+  await book(id);
+  ai.draftReply = async () => ({ message: "Understood, we won't message you again.", intent: "unsubscribe", handoff_to_human: false });
   try {
-    at(bad.callAt - DAY);
-    assert.deepEqual(await tick(), [`${good.id} email reminder-24h`]);
+    await postWebhook("aop", withLead("aop-reply-interested.json", id, (o) => { o.handle = "@x"; o.conversation_id = "conv_x"; o.event_id = "stop_1"; }));
   } finally {
-    mock.restoreAll();
+    resetAi();
   }
-  const failure = recent().find((e) => e.dir === "job" && e.leadId === bad.id);
-  assert.match(failure!.summary, /failed.*CRM exploded/);
+  const smsCancel = cancels().find((c) => c.data.reason === "opted out");
+  assert.deepEqual(smsCancel?.data.channels, ["sms"]);
+  assert.equal(leads.findById(id)!.sms_opt_out, true);
 });
 
-test("a tick with nothing due returns an empty list", async () => {
-  assert.deepEqual(await tick(), [], "no leads at all");
-  await booked("idle", 5 * DAY);
-  assert.deepEqual(await tick(), []);
+test("if the CRM rejects a sequence, the booking webhook fails and Calendly's retry finishes it", async () => {
+  const id = await captured();
+  const body = withLead("calendly-invitee-created.json", id);
+  const realFetch = globalThis.fetch, saved = { ...env };
+  let down = true;
+  globalThis.fetch = (async (_u: string, init: RequestInit) => {
+    const sent = JSON.parse(String(init.body));
+    return new Response(null, { status: down && sent.data?.sequence === "post-call" ? 503 : 200 });
+  }) as typeof fetch;
+  Object.assign(env, { MODE: "live", CRM_WEBHOOK_URL: "http://crm.test/hook" });
+  try {
+    assert.equal((await postWebhook("calendly", body)).status, 500);
+    down = false;
+    assert.equal((await postWebhook("calendly", body)).status, 200);
+  } finally {
+    globalThis.fetch = realFetch;
+    Object.assign(env, saved);
+  }
+  assert.equal(starts("call-reminders").length, 1, "the accepted one is not sent again");
+  assert.equal(starts("post-call").length, 2, "rejected, then accepted");
+  assert.equal(emails("booking-confirmed").length, 1);
 });

@@ -1,7 +1,7 @@
 // Inbound webhook from Stripe: a paid checkout turns the lead into a customer.
 // A payment switches the lead from sales to onboarding: the CRM is told to cancel every email
-// and SMS it still has queued, then to start the onboarding sequence. The pipeline's own timed
-// sales emails stop too, because the sequence job keys on stage.
+// and SMS it still has scheduled (call reminders, post-call follow-ups), then to start the
+// onboarding sequence. The welcome email and text go out immediately.
 // With delayed methods such as ACH, checkout completes unpaid and the money arrives later as
 // checkout.session.async_payment_succeeded, so "completed" alone is not a payment.
 import { Hono, type Context } from "hono";
@@ -10,7 +10,9 @@ import { env } from "../config";
 import { crm } from "../connectors/crm";
 import { sendSms } from "../connectors/sms";
 import { advance } from "../core/leadMachine";
+import { onboarding } from "../core/sequences";
 import { firstNameOf, leads } from "../core/leads";
+import { now } from "../lib/clock";
 import { emit } from "../lib/events";
 import { verifyTimestamped } from "../lib/sign";
 import { onboardingLink } from "../lib/tokens";
@@ -77,8 +79,8 @@ async function handle(c: Context, evt: z.infer<typeof Body>) {
   // retries the event, and the retry (which finds the lead already CUSTOMER) picks up from there.
   // Cancel first, so no sales email or text can go out after the onboarding ones begin.
   const onboarding_url = onboardingLink(lead.id);
-  await crm.cancelSequences(customer, `payment ${evt.id}`);
-  await crm.startSequence(customer, "onboarding", { onboarding_url });
+  await crm.cancelSequences(customer, { sequences: "all", reason: `payment ${evt.id}`, key: "cancel-sales" });
+  await crm.startSequence(customer, "onboarding", onboarding(now()), { onboarding_url }, "start:onboarding");
   await crm.sendEmail(customer, "welcome-start-onboarding", { onboarding_url });
   await sendSms(customer, "welcome");
   return c.json({ ok: true });
