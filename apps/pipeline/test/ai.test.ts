@@ -79,6 +79,23 @@ describe("reply setter (showcase path)", () => {
     assert.ok(!r.message.includes(BOOKING));
   });
 
+  it("doesn't mistake an interested attorney, or someone named Sue, for a legal threat", async () => {
+    const attorney = await reply("Yes, I'm a family law attorney and we need more consults. denise@wrightfamilylaw.com");
+    assert.equal(attorney.handoff_to_human, false);
+    assert.equal(attorney.intent, "interested");
+    assert.equal(attorney.contact?.email, "denise@wrightfamilylaw.com");
+    assert.ok(attorney.message.includes(BOOKING));
+    for (const text of ["Sue here, I own the studio. Sure, tell me more", "We run a legal aid clinic, yes interested", "I send monthly reports to clients, sounds good"]) {
+      assert.equal((await reply(text)).handoff_to_human, false, text);
+    }
+  });
+
+  it("still hands off threats and accusations", async () => {
+    for (const text of ["My attorney will be in touch.", "I'll sue you if you message me again", "I\u2019m reporting your account", "This is a scam", "See you in court", "Stop spamming me"]) {
+      assert.equal((await reply(text)).handoff_to_human, true, text);
+    }
+  });
+
   it("always produces a draft that passes the schema", async () => {
     const inputs = ["", "ok", "yes!", "why?", "stop", "later", "x@y.co", "5551234567", "scam", "a".repeat(5000)];
     for (const text of inputs) {
@@ -141,6 +158,17 @@ describe("intake (showcase path)", () => {
     const p = await ai.extractIntake(t);
     assert.equal(p.monthly_lead_goal, 0);
     assert.equal(p.brand_tone, "friendly");
+  });
+
+  it("reads goals written in words or with k", async () => {
+    const goal = async (text: string) => (await ai.extractIntake(transcript.map((turn) =>
+      turn.text === "About 1,200 would be great" ? { ...turn, text } : turn))).monthly_lead_goal;
+    const cases: [string, number][] = [
+      ["Maybe fifty a month to start", 50], ["Twenty-five", 25], ["two hundred and fifty", 250],
+      ["a hundred or so", 100], ["two dozen", 24], ["2k", 2000], ["1.5k a month", 1500],
+      ["around 40, maybe fifty later", 40], ["fifty, maybe 60", 50], ["no one knows yet", 0],
+    ];
+    for (const [text, want] of cases) assert.equal(await goal(text), want, text);
   });
 
   it("throws a clear error when there is no business name", async () => {
