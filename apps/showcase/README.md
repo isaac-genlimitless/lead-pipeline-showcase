@@ -15,7 +15,7 @@ Live mode replaces the scripted flow with real events from a pipeline running on
 2. In the page's controls bar, keep the prefilled URL (or enter another) and press **Connect**. The pill goes `Connecting` then `Live`.
 3. Send the pipeline webhooks. Each event it emits (`GET /events`, Server-Sent Events) is added to the event log, animated on the matching connection, and, for stage changes, updates the stage list in the core block.
 
-Under the event log, **the assistant** panel shows what the pipeline's assistant has noticed (challenges, patterns and suggestions, refreshed as insight events arrive) and lets you ask it anything. A pipeline in live mode asks for its `ASSISTANT_TOKEN`. In scripted mode the panel shows example insights and answers.
+The **chat button in the bottom-right corner** opens the pipeline assistant: ask it anything, and see what it noticed (challenges, patterns, suggestions). Connecting live mode connects it too; new problems pop up next to the button as the pipeline announces them. A pipeline in live mode asks for its `ASSISTANT_TOKEN`. Not connected, it shows example insights and answers. The builder has the same button in the corner of its canvas.
 
 Press **Disconnect** to return to the scripted mode. Link straight into live mode with `index.html?api=http://localhost:8787`, which connects on load.
 

@@ -114,6 +114,11 @@ when the problem goes away. When something serious opens, Claude reviews the who
 is trigger-based like the rest of the pipeline: nothing runs on a timer, and time-based checks
 (a lead stuck for two days) are re-checked whenever something happens or someone asks.
 
+On the showcase page and in the builder, the assistant is the chat button in the bottom-right
+corner. Connect it to a running pipeline (the ⚙ in its window, or live mode on the showcase
+page) and it answers from that pipeline's data; new problems pop up next to the button as they're
+announced. Not connected, it shows example insights and answers.
+
 `GET /assistant/briefing`, `POST /assistant/chat`, `POST /assistant/review`. In live mode they
 need `Authorization: Bearer $ASSISTANT_TOKEN` and are off until it is set. Without an
 `ANTHROPIC_API_KEY` the chat answers the common questions from the rules.
