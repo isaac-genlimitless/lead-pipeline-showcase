@@ -71,6 +71,21 @@ CREATE TABLE IF NOT EXISTS outbox (
   at      TEXT NOT NULL
 );
 
+-- What the assistant has raised. One row per problem (key), kept while it lasts.
+CREATE TABLE IF NOT EXISTS insights (
+  key        TEXT PRIMARY KEY,
+  source     TEXT NOT NULL CHECK (source IN ('rules', 'claude')),
+  kind       TEXT NOT NULL CHECK (kind IN ('challenge', 'pattern', 'suggestion')),
+  severity   TEXT NOT NULL CHECK (severity IN ('high', 'medium', 'low')),
+  title      TEXT NOT NULL,
+  detail     TEXT NOT NULL,
+  suggestion TEXT NOT NULL,
+  lead_ids   TEXT NOT NULL DEFAULT '[]',
+  status     TEXT NOT NULL CHECK (status IN ('open', 'resolved', 'dismissed')),
+  first_seen TEXT NOT NULL,
+  last_seen  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS provision_jobs (
   id         TEXT PRIMARY KEY,
   lead_id    TEXT NOT NULL,

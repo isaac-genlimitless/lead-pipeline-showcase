@@ -6,7 +6,8 @@ import { nowIso } from "./clock";
 import { emit } from "./events";
 import { hmac } from "./sign";
 
-export type Target = "crm" | "aop" | "sms";
+/** notify = the team's alert webhook (Slack, the CRM, ...), where the assistant posts new insights. */
+export type Target = "crm" | "aop" | "sms" | "notify";
 /** `body` is the response text, for calls that read an answer back (the CRM contact lookup). */
 export type PostResult = { ok: boolean; status: number; dryRun: boolean; body?: string };
 

@@ -23,6 +23,18 @@ export const env = {
 
   ANTHROPIC_API_KEY: e.ANTHROPIC_API_KEY ?? "",
   AI_MODEL: e.AI_MODEL ?? "claude-sonnet-5-5",
+
+  // The pipeline assistant (src/assistant). Answers questions about the pipeline and raises
+  // challenges, patterns and suggestions on its own. In live mode its routes need this token.
+  ASSISTANT_TOKEN: e.ASSISTANT_TOKEN ?? "",
+  ASSISTANT_MODEL: e.ASSISTANT_MODEL ?? "claude-opus-5-5",
+  /** Where new insights are posted (a Slack incoming webhook, the CRM, ...). Empty = nowhere. */
+  ASSISTANT_NOTIFY_URL: e.ASSISTANT_NOTIFY_URL ?? "",
+  /** Let the assistant search the web for questions the pipeline data can't answer. */
+  ASSISTANT_WEB_SEARCH: e.ASSISTANT_WEB_SEARCH !== "off",
+  /** Ask Claude for a deeper review when a new serious problem opens (at most once per cooldown). */
+  ASSISTANT_AUTO_REVIEW: e.ASSISTANT_AUTO_REVIEW !== "off",
+  ASSISTANT_REVIEW_COOLDOWN_MIN: Number(e.ASSISTANT_REVIEW_COOLDOWN_MIN ?? 60),
 };
 
 export const isShowcase = () => env.MODE === "showcase";

@@ -6,12 +6,13 @@ import { env } from "../src/config";
 import { subscribe } from "../src/lib/events";
 import { outbox } from "../src/lib/outbound";
 import { app } from "../src/server";
+import { chat, startAssistant } from "../src/assistant";
 import { runStory } from "./story";
 
 const live = process.argv.includes("--serve");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const COLOR = { in: 36, out: 33, ai: 35, state: 32, job: 90 } as const;
+const COLOR = { in: 36, out: 33, ai: 35, state: 32, job: 90, insight: 31 } as const;
 const fmt = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" });
 
@@ -20,6 +21,7 @@ subscribe((e) => {
 });
 
 if (live) {
+  startAssistant();
   serve({ fetch: app.fetch, port: env.PORT });
   console.log(`Pipeline on http://localhost:${env.PORT}. Open the showcase with ?api=http://localhost:${env.PORT}`);
   await sleep(4000);
@@ -39,4 +41,8 @@ console.log(`Emails sent now: ${emails.join(", ")}`);
 console.log(`CRM sequences:   ${sequences.join(", ")}`);
 console.log(`Texts sent now:  ${texts.join(", ")}`);
 console.log(`DMs sent:        ${outbox("aop").length}`);
+
+const question = "How is the pipeline doing, and what should we work on?";
+const { answer, via } = await chat([{ role: "user", text: question }]);
+console.log(`\n\x1b[1mAsk the assistant:\x1b[0m ${question}\n\x1b[90m(${via})\x1b[0m\n${answer}`);
 if (!live) process.exit(0);

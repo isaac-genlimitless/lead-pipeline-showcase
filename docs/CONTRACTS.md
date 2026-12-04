@@ -50,3 +50,15 @@ The CRM answers `200` with `{ "found": false }` or `{ "found": true, "match": "e
 
 ## AOP profile
 `message.sent` and `message.received` may carry `profile` (`full_name`, `profile_url`, `bio`, `headline`, `location`, `company`, `website`, `followers`, or anything else) and extra top-level fields. All of it is merged into `leads.profile_json`, newest values winning, and given to the setter as `aop_profile`.
+
+## Assistant (`src/assistant`)
+
+- `GET /assistant/briefing` → `{ snapshot, insights, ai }`. `snapshot` is `metrics.ts#Snapshot`; `insights` are the open ones, challenges first.
+- `POST /assistant/chat` with `{ messages: [{ role: "user" | "assistant", text }] }`, ending with the user's question → `{ answer, via: "claude" | "rules", tools_used, error? }`. 20 questions a minute.
+- `POST /assistant/review` → Claude looks across the pipeline now → `{ added, error?, insights }`.
+- `POST /assistant/insights/:key/dismiss` hides an open insight until it resolves.
+- Live mode: every route needs `Authorization: Bearer <ASSISTANT_TOKEN>`; with no token set they answer 404.
+- An insight: `{ key, source: "rules" | "claude", kind: "challenge" | "pattern" | "suggestion", severity: "high" | "medium" | "low", title, detail, suggestion, lead_ids, status, first_seen, last_seen }`. The key is stable while the same problem lasts.
+- Notify webhook (`ASSISTANT_NOTIFY_URL`, signed with `x-signature` like every outbound call), once per new high or medium insight: `{ event: "insight.opened", text, insight, sent_at }`. `text` is a ready-to-post summary (it suits a Slack incoming webhook as is).
+- Events: `dir: "insight", source: "assistant"` for each new or resolved insight.
+
