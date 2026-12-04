@@ -21,8 +21,19 @@ export function extractContact(text: string): Contact {
   return checked.success ? checked.data : {};
 }
 
-const has = (text: string, re: RegExp) => re.test(text.toLowerCase());
-const SENSITIVE = /\b(lawyer|attorney|legal|sue|scam|report|spam)\b/;
+// Lower-cased, with curly apostrophes made straight so "I’ll" matches like "I'll".
+const has = (text: string, re: RegExp) => re.test(text.toLowerCase().replace(/[‘’]/g, "'"));
+// Threats and accusations, not the words on their own: "I'm a family law attorney" or "Sue here"
+// is a prospect, "my attorney will be in touch" or "I'll sue you" is for a person to handle.
+const SENSITIVE = new RegExp([
+  String.raw`\b(my|our) (lawyers?|attorneys?|legal team|solicitors?)\b`,
+  String.raw`\b(lawsuit|legal action|cease and desist)\b`,
+  String.raw`\b(see|take) you (in|to) court\b`,
+  String.raw`\b(i'?ll|we'?ll|will|going to|gonna) sue\b`,
+  String.raw`\b(sue|suing) (you|your|this)\b`,
+  String.raw`\breport(ing|ed)? (you|your|this|it)\b`,
+  String.raw`\b(spam|spamming|spammers?|scam|scams|scammers?|scamming)\b`,
+].join("|"));
 const UNSUBSCRIBE = /\b(stop|unsubscribe|remove me|not interested|opt out)\b/;
 const NOT_NOW = /\b(later|not now|busy|next month|bad time)\b/;
 const POSITIVE = /\b(yes|yeah|sure|interested|sounds good|tell me more|love to|let'?s)\b/;
@@ -122,9 +133,51 @@ const TONES: [IntakeProfile["brand_tone"], RegExp][] = [
 const parseTone = (text: string): IntakeProfile["brand_tone"] =>
   TONES.find(([, re]) => re.test(text.toLowerCase()))?.[0] ?? "friendly";
 
+const WORD_VALUES: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const WORD_SCALES: Record<string, number> = { dozen: 12, hundred: 100, thousand: 1000 };
+const isValue = (w?: string) => w !== undefined && Object.hasOwn(WORD_VALUES, w);
+const isScale = (w?: string) => w !== undefined && Object.hasOwn(WORD_SCALES, w);
+
+/**
+ * The first number written in words and where it starts: "maybe fifty" → 50, "two hundred and
+ * fifty" → 250, "a hundred" → 100, "two dozen" → 24. A lone "one" is skipped: "no one knows yet"
+ * is not a goal of 1 lead.
+ */
+function wordNumber(text: string): { value: number; index: number } | null {
+  const words = [...text.matchAll(/[a-z]+/g)];
+  for (let i = 0; i < words.length; i++) {
+    const first = words[i][0];
+    const article = (first === "a" || first === "an") && isScale(words[i + 1]?.[0]);
+    if (!isValue(first) && !article) continue;
+    let total = 0, current = 0, scaled = false, j = article ? i + 1 : i;
+    for (; j < words.length; j++) {
+      const w = words[j][0];
+      if (isValue(w)) current += WORD_VALUES[w];
+      else if (isScale(w)) {
+        current = (current || 1) * WORD_SCALES[w]; scaled = true;
+        if (WORD_SCALES[w] >= 1000) { total += current; current = 0; }
+      } else if (w === "and" && isScale(words[j - 1]?.[0]) && isValue(words[j + 1]?.[0])) continue;
+      else break;
+    }
+    const value = total + current;
+    if (value >= 2 || scaled) return { value, index: words[i].index! };
+    i = j - 1;
+  }
+  return null;
+}
+
+/** Leads per month from a free-text answer: "About 1,200", "2k", "maybe fifty". 0 when there is no number. */
 const parseGoal = (text: string) => {
-  const n = text.replace(/,/g, "").match(/\d+/);
-  return n ? Number(n[0]) : 0;
+  const t = text.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1");
+  const d = /(\d+(?:\.\d+)?)\s*(k)?\b/.exec(t);
+  const digits = d ? { value: Math.round(Number(d[1]) * (d[2] ? 1000 : 1)), index: d.index } : null;
+  const words = wordNumber(t);
+  const first = [digits, words].filter((x) => x !== null).sort((a, b) => a.index - b.index)[0];
+  return first?.value ?? 0;
 };
 
 // Commas separate items; "and" only does when there are no commas, so "before and after photos"
