@@ -149,7 +149,7 @@ describe("intake (showcase path)", () => {
 });
 
 describe("live path", () => {
-  const fakeClient = (create: () => Promise<unknown>) =>
+  const fakeClient = (create: (p?: unknown) => Promise<unknown>) =>
     () => ({ messages: { create } }) as unknown as ReturnType<typeof live.make>;
 
   it("falls back to the showcase answer and hands off when the call fails", async () => {
@@ -161,18 +161,47 @@ describe("live path", () => {
     assert.equal((recent().find((e) => e.dir === "ai")?.data as { via: string }).via, "showcase");
   });
 
-  it("falls back when the model's tool input fails validation", async () => {
+  const answer = (json: unknown, stop_reason = "end_turn") => async () =>
+    ({ stop_reason, content: [{ type: "thinking", thinking: "" }, { type: "text", text: typeof json === "string" ? json : JSON.stringify(json) }] });
+
+  it("falls back when the model's answer fails validation", async () => {
     env.ANTHROPIC_API_KEY = "sk-ant-dummy";
-    live.make = fakeClient(async () => ({ content: [{ type: "tool_use", id: "t1", name: "reply", input: { message: "", intent: "maybe" } }] }));
+    live.make = fakeClient(answer({ message: "", intent: "maybe" }));
     const r = await reply("stop");
     assert.equal(r.handoff_to_human, true);
     assert.equal(r.intent, "unsubscribe");
   });
 
-  it("uses a valid tool answer as-is", async () => {
+  it("falls back on a refusal, a cut-off answer, or an answer that isn't JSON", async () => {
     env.ANTHROPIC_API_KEY = "sk-ant-dummy";
-    const input = { message: "Happy to help!", intent: "question", handoff_to_human: false };
-    live.make = fakeClient(async () => ({ content: [{ type: "tool_use", id: "t1", name: "reply", input }] }));
-    assert.deepEqual(await reply("what do you do?"), input);
+    const valid = { message: "Happy to help!", intent: "question", handoff_to_human: false };
+    for (const [make, error] of [
+      [answer(valid, "refusal"), "model refused"],
+      [answer('{"message": "Happy to', "max_tokens"), "answer was cut off (max_tokens)"],
+      [answer("Sure! Here you go"), "model answer was not JSON"],
+    ] as const) {
+      live.make = fakeClient(make);
+      assert.equal((await reply("what do you do?")).handoff_to_human, true);
+      assert.equal((recent().filter((e) => e.dir === "ai").at(-1)?.data as { error: string }).error, error);
+    }
+  });
+
+  it("asks for structured output, not a forced tool call, and uses a valid answer as-is", async () => {
+    env.ANTHROPIC_API_KEY = "sk-ant-dummy";
+    const valid = { message: "Happy to help!", intent: "question", handoff_to_human: false };
+    let params: any;
+    live.make = fakeClient(async (p?: unknown) => { params = p; return answer(valid)(); });
+    assert.deepEqual(await reply("what do you do?"), valid);
+    assert.equal(params.tool_choice, undefined);
+    assert.equal(params.tools, undefined);
+    assert.equal(params.output_config.format.type, "json_schema");
+    assert.deepEqual(params.output_config.format.schema.properties.intent.enum, ["interested", "question", "not_now", "unsubscribe"]);
+  });
+
+  it("intake agent reads a structured answer too", async () => {
+    env.ANTHROPIC_API_KEY = "sk-ant-dummy";
+    const profile = { business_name: "Coastal Fit", niche: "fitness", offer: "classes", ideal_customer: "locals", monthly_lead_goal: 30, brand_tone: "friendly", must_avoid: [] };
+    live.make = fakeClient(answer(profile));
+    assert.deepEqual(await ai.extractIntake([{ role: "customer", text: "hi" }]), profile);
   });
 });

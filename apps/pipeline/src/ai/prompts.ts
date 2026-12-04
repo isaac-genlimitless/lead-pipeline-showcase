@@ -22,7 +22,7 @@ How to write:
 
 Hand off to a human (handoff_to_human = true) for anything sensitive: anger, legal threats, accusations of spam or scams, complaints, or anything you are unsure how to answer. In that case write a neutral holding line and nothing more.
 
-Always respond by calling the reply tool. Fill contact only with details the prospect actually wrote.`;
+Answer with the reply as JSON in the required shape. Fill contact only with details the prospect actually wrote.`;
 
 export const INTAKE_PROMPT = `You read the transcript of an onboarding chat between our bot and a new customer and extract their business profile.
 
@@ -33,4 +33,4 @@ Rules:
 - brand_tone is exactly one of: friendly, premium, direct, playful. Pick the closest match, defaulting to friendly.
 - must_avoid lists topics, words or claims they asked us to stay away from (empty if none).
 
-Always respond by calling the intake tool.`;
+Answer with the profile as JSON in the required shape.`;
