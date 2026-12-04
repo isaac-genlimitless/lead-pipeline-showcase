@@ -239,16 +239,31 @@ async function handle(c: Context, evt: z.infer<typeof Body>) {
   // …
 }
 
-async function handleReply(evt: z.infer<typeof Body>) {
-  let lead = leads.upsertByHandle(evt.platform, evt.handle, evt.conversation_id);
+async function handleReply(evt: Evt) {
+  // saveProfile: everything the AOP sent about the person (bio, location, profile URL, ...)
+  let lead = saveProfile(leads.upsertByHandle(evt.platform, evt.handle, evt.conversation_id), evt);
+  // The setter sells. Someone who already paid gets a person, not a booking link.
+  const isCustomer = lead.stage === "CUSTOMER" || lead.stage === "ONBOARDED";
+
+  // Before the setter writes anything: is this person already in the CRM? If so it gets their
+  // whole CRM record; if not, it works from what the AOP sent. A failed lookup throws, so the
+  // AOP retries the webhook instead of the setter writing blind. It runs before the message is
+  // saved, so the retry doesn't add the message to the thread a second time.
+  const found = isCustomer ? null : await crm.findContact(lead);
+
   leads.appendMessage(lead.id, "prospect", evt.text);
-  emit({ dir: "in", source: "aop", leadId: lead.id, summary: `AOP reply from ${evt.handle}: ${evt.text.slice(0, 60)}`, data: evt });
   if (lead.stage === "OUTREACH_SENT") lead = (await advance(lead.id, "REPLIED")).lead;
-  // … (a lead who already paid is handed to the team, not to the setter)
+  // … (a customer's message is logged for the team; nothing is sent)
+
+  if (found.found) {
+    // Fill the email, phone and name the lead is missing from the CRM record.
+    lead = await adoptCrmContact(lead, found.contact);
+    // … (do_not_contact: log it for the team and send nothing)
+  }
 
   // Calendly hands utm_content back on the booking, which is how we match it to this lead.
   const booking_url = `${env.CALENDLY_URL}?utm_content=${lead.id}`;
-  const draft = await ai.draftReply(leads.thread(lead.id), { first_name: lead.first_name, booking_url });
+  const draft = await ai.draftReply(leads.thread(lead.id), { first_name: lead.first_name, booking_url, lead, crm: found });
   // … (handoff_to_human: log it and send nothing)
 
   await aop.sendMessage(lead, draft.message);
@@ -317,13 +332,28 @@ async function callTool<T extends z.ZodType>(opts: {
   return opts.schema.parse(block.input);
 }
 
+// src/ai/context.ts: what the setter is told. Everything the pipeline knows goes in.
+export function setterPrompt(thread: Message[], ctx: ReplyContext) {
+  const source = ctx.crm.found
+    ? `CRM: this person is already in the CRM (matched on ${ctx.crm.match}). Their full CRM record is crm_contact below.`
+    : "CRM: no record for this person yet. What we know comes from the outreach platform (aop_profile) and this conversation.";
+  return [
+    `Booking link: ${ctx.booking_url}`, `Current time: ${nowIso()}`, source, "",
+    // lead (stage, history, call times, business profile), aop_profile, crm_contact.
+    // Trimmed to fit: long texts cut, long lists keep their newest items.
+    "<lead_data>", JSON.stringify(leadData(ctx), null, 2), "</lead_data>", "",
+    "<conversation> (oldest first)", ...thread.map((m) => `[${m.at}] ${m.role}: ${m.text}`), "</conversation>", "",
+    "Write the next reply.",
+  ].join("\n");
+}
+
 // draftReply(), the reply setter:
   if (env.ANTHROPIC_API_KEY) {
     try {
       // …
       draft = await callTool({
         system: SETTER_PROMPT,
-        prompt: `Prospect first name: ${ctx.first_name ?? "unknown"}\nBooking link: ${ctx.booking_url}\n\nConversation so far:\n${transcript}\n\nWrite the next reply.`,
+        prompt: setterPrompt(thread, ctx),
         tool: "reply",
         description: "Send the next reply to the prospect.",
         schema: ReplyDraft,
@@ -376,6 +406,24 @@ const post = (event: string, data: object, summary: string, leadId: string) =>
   signedPost("crm", env.CRM_WEBHOOK_URL, { event, data, sent_at: nowIso() }, summary, leadId);
 
 export const crm = {
+  /**
+   * Is this person already in the CRM? Sends everything that could identify them and returns the
+   * CRM's full record when it finds one. A failed or malformed answer throws, so the webhook fails
+   * and is retried rather than the setter writing without knowing who it is talking to.
+   */
+  async findContact(lead: Lead): Promise<CrmLookup> {
+    const p = lead.profile ?? {};
+    const keys = {
+      external_id: lead.id, platform: lead.platform, handle: lead.handle, conversation_id: lead.conversation_id,
+      profile_url: p.profile_url ?? null, full_name: p.full_name ?? null,
+      first_name: lead.first_name, email: lead.email, phone: lead.phone,
+    };
+    const res = await signedPost("crm", env.CRM_LOOKUP_URL, { event: "contact.lookup", data: keys, sent_at: nowIso() }, /* summary */);
+    if (!res.ok) throw new Error(`CRM contact.lookup failed for ${lead.id} (${res.status})`);
+    // { found: false } or { found: true, match, contact: { ...every field the CRM has } }
+    return LookupAnswer.parse(JSON.parse(res.body ?? ""));
+  },
+
   upsertContact: (lead: Lead, fields: Record<string, unknown> = {}) =>
     post("contact.upsert", {
       external_id: lead.id, email: lead.email, phone: lead.phone, first_name: lead.first_name,
@@ -656,8 +704,8 @@ const NODES = {
     file: "src/webhooks/aop.ts · src/connectors/aop.ts", endpoint: "POST /webhooks/aop  ·  → AOP_WEBHOOK_URL",
     does: `<p>The outreach platform (AOP) runs the social accounts. It sends the cold openers on Facebook, Instagram and LinkedIn. When someone replies, it calls this pipeline with a webhook.</p>
       <p>The pipeline has no direct connection to any social network. Everything social goes through the AOP.</p>
-      <ul><li><b>In:</b> <code>message.received</code> when a prospect replies</li><li><b>Out:</b> <code>send_message</code> with the AI-written reply, and later the booking link</li></ul>`,
-    payload: {"event_id": "aop_evt_1002", "type": "message.received", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "text": "Honestly no, new sign-ups have been slow since the summer. What do you do exactly?", "received_at": "2026-12-01T15:20:45Z"} },
+      <ul><li><b>In:</b> <code>message.sent</code> for each opener and <code>message.received</code> when a prospect replies. Either can carry a <code>profile</code> (bio, location, profile URL, followers, or anything else the AOP knows); all of it is stored on the lead for the AI.</li><li><b>Out:</b> <code>send_message</code> with the AI-written reply, and later the booking link</li></ul>`,
+    payload: {"event_id": "aop_evt_1001", "type": "message.sent", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "text": "Hey Dana, loved the sunrise class reel from your studio! Quick question: are you booking new clients as fast as you'd like right now?", "first_name": "Dana", "received_at": "2026-12-01T14:02:11Z", "profile": {"full_name": "Dana Ruiz", "profile_url": "https://instagram.com/coastal.fit.studio", "bio": "Small-group strength + sunrise classes in Encinitas. Founder @danaruiz.fit", "location": "Encinitas, CA", "website": "https://coastalfit.co", "followers": 4820}} },
   calendly: { x: 30,  y: 190, w: 170, h: 66, kind: "in",  tag: "INBOUND · WEBHOOK", title: "Calendly", sub: "booking link + booked events", code: "code-calendly",
     file: "src/webhooks/calendly.ts", endpoint: "POST /webhooks/calendly",
     does: `<p>The AI sends the prospect a Calendly link. When they book, Calendly fires <code>invitee.created</code>, and everything that call needs is set up right then:</p>
@@ -679,10 +727,10 @@ const NODES = {
   ai:       { x: 400, y: 40,  w: 200, h: 70, kind: "ai",  tag: "AI · SCHEMA FILLER", title: "AI Agents", sub: "reply setter · extractor · intake", code: "code-ai",
     file: "src/ai/schemas.ts · src/ai/agents.ts", endpoint: "internal · Claude API, forced tool use",
     does: `<p>The AI reads conversations and fills in schemas. It never calls a platform itself. The pipeline checks every field before anything is sent.</p>
-      <ul><li><b>Reply setter:</b> reads the DM thread and writes the next message. Returns a <code>ReplyDraft</code>.</li>
+      <ul><li><b>Reply setter:</b> writes the next DM. It gets everything the pipeline knows: the lead record, the AOP profile, the whole thread with times and, when the CRM already knows the person, their full CRM record (notes, deals, appointments, past messages). Returns a <code>ReplyDraft</code>.</li>
       <li><b>Contact extractor:</b> spots an email or phone number in the reply and puts it in <code>contact</code>, which is what triggers the CRM upsert.</li>
       <li><b>Intake agent:</b> turns the onboarding chat into an <code>IntakeProfile</code> for the account builder.</li></ul>`,
-    payload: {"tool": "reply", "input": {"message": "Sorry to hear that. We set up the whole lead flow for studios like yours. Easiest is a quick call. What's the best email to send the link to?", "intent": "interested", "handoff_to_human": false}} },
+    payload: {"tool": "reply", "input": {"message": "Sorry to hear that, Dana. Summer slumps are rough for small-group studios like yours in Encinitas. We set up the whole lead flow for you. Easiest is a quick call. What's the best email to send the link to?", "intent": "interested", "handoff_to_human": false}} },
   core:     { x: 400, y: 190, w: 200, h: 210, kind: "core", tag: "PIPELINE CORE", title: "Pipeline Core", sub: "webhook router · lead state", code: "code-core",
     file: "src/core/stages.ts · src/core/leadMachine.ts", endpoint: "Hono app · src/server.ts",
     does: `<p>The hub. Every webhook comes in here and every outbound call leaves from here. It keeps one row per lead with a single <b>stage</b>:</p>
@@ -692,7 +740,9 @@ const NODES = {
     payload: {"id": "lead_7c1e5a90", "platform": "instagram", "handle": "@coastal.fit.studio", "conversation_id": "conv_ig_8841", "first_name": "Dana", "email": "dana@coastalfit.co", "phone": "+15125550142", "stage": "CALL_BOOKED", "stage_history": [{"stage": "OUTREACH_SENT", "at": "2026-12-01T14:02:11Z"}, {"stage": "REPLIED", "at": "2026-12-01T15:20:45Z"}, {"stage": "CONTACT_CAPTURED", "at": "2026-12-01T15:41:09Z"}, {"stage": "CALL_BOOKED", "at": "2026-12-01T16:05:33Z"}], "call_at": "2026-12-03T17:00:00Z", "call_uri": "https://api.calendly.com/scheduled_events/7f3c1a52/invitees/b81d90e4", "call_booked_at": "2026-12-01T16:05:33Z", "sms_opt_out": false, "business": null} },
   crm:      { x: 800, y: 70,  w: 170, h: 66, kind: "out", tag: "OUTBOUND · WEBHOOK", title: "CRM", sub: "contacts · stages · email", code: "code-crm",
     file: "src/connectors/crm.ts", endpoint: "→ CRM_WEBHOOK_URL",
-    does: `<p>The CRM is the record people look at. The pipeline sends it six kinds of events:</p>
+    does: `<p>The CRM is the record people look at. Before the AI writes any reply, the pipeline asks it who the person is:</p>
+      <ul><li><code>contact.lookup</code>: matched on email, phone or social handle. The answer is <code>{ found: false }</code>, or <code>{ found: true, contact }</code> with every field the CRM holds, which goes to the reply setter. A failed lookup fails the webhook so the AOP retries.</li></ul>
+      <p>Then it sends six kinds of events:</p>
       <ul><li><code>contact.upsert</code>: email, phone, social handle</li><li><code>conversation.log</code>: every DM in and out</li><li><code>pipeline.stage</code>: keeps the CRM pipeline matched to the lead's stage</li><li><code>email.send</code>: which email template to send</li><li><code>sequence.cancel</code>: on payment, cancel every queued email and SMS</li><li><code>sequence.start</code>: then start the onboarding sequence</li></ul>`,
     payload: {"event": "contact.upsert", "data": {"external_id": "lead_7c1e5a90", "email": "dana@coastalfit.co", "phone": "+15125550142", "first_name": "Dana", "source": "instagram", "social_handle": "@coastal.fit.studio"}, "sent_at": "2026-12-01T15:41:10Z"} },
   email:    { x: 800, y: 190, w: 170, h: 66, kind: "out", tag: "OUTBOUND · VIA CRM", title: "Email", sub: "sent now · scheduled", code: "code-email",
@@ -723,7 +773,7 @@ const EDGES = {
   "stripe-core":  { from: "stripe", to: "core", a: [200, 363], b: [400, 325], label: "checkout.completed" },
   "bot-core":     { from: "bot", to: "core", a: [200, 493], b: [400, 375], label: "intake transcript" },
   "ai-core":      { from: "ai", to: "core", a: [500, 110], b: [500, 190], label: "", vertical: true },
-  "core-crm":     { from: "core", to: "crm", a: [600, 225], b: [800, 103], label: "contact · stage · log" },
+  "core-crm":     { from: "core", to: "crm", a: [600, 225], b: [800, 103], label: "lookup · contact · stage · log" },
   "crm-email":    { from: "crm", to: "email", a: [885, 136], b: [885, 190], label: "", vertical: true },
   "core-sms":     { from: "core", to: "sms", a: [600, 325], b: [800, 363], label: "sms send" },
   "core-builder": { from: "core", to: "builder", a: [600, 375], b: [800, 493], label: "provision" },
@@ -735,12 +785,14 @@ const STEPS = [
     hops: [["aop-core", false]], log: [["inb", "← AOP opener sent to @coastal.fit.studio"]] },
   { t: "Day 0 · 15:20", title: "Prospect replies", d: "AOP posts the reply to /webhooks/aop.", stage: "REPLIED", focus: "aop",
     hops: [["aop-core", false], ["core-crm", false]], log: [["inb", "← AOP reply from @coastal.fit.studio: Honestly no, new sign-ups have been slow since the summer. W"], ["stb", "● stage OUTREACH_SENT → REPLIED"], ["outb", "→ CRM pipeline.stage REPLIED"]] },
-  { t: "Day 0 · 15:20", title: "AI writes the reply", d: "The reply setter returns a ReplyDraft.", stage: "REPLIED", focus: "ai",
+  { t: "Day 0 · 15:20", title: "CRM checked", d: "Before the AI writes, the pipeline asks the CRM if it knows this person. Dana is new, so the AI works from her Instagram profile.", stage: "REPLIED", focus: "crm",
+    hops: [["core-crm", false], ["core-crm", true]], log: [["outb", "→ CRM contact.lookup @coastal.fit.studio"], ["inb", "← @coastal.fit.studio not in CRM: using AOP data"]] },
+  { t: "Day 0 · 15:20", title: "AI writes the reply", d: "The reply setter gets the lead, her profile and the thread, and returns a ReplyDraft.", stage: "REPLIED", focus: "ai",
     hops: [["ai-core", true], ["ai-core", false]], log: [["aib", "AI ReplyDraft intent=interested contact=none"]] },
   { t: "Day 0 · 15:20", title: "Reply sent and logged", d: "Back to the AOP, and a copy to the CRM.", stage: "REPLIED", focus: "crm",
     hops: [["aop-core", true], ["core-crm", false]], log: [["outb", "→ AOP send_message → @coastal.fit.studio"], ["outb", "→ CRM conversation.log"]] },
-  { t: "Day 0 · 15:41", title: "Contact captured", d: "They share an email and phone. AI pulls them out; CRM contact created.", stage: "CONTACT_CAPTURED", focus: "ai",
-    hops: [["aop-core", false], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← AOP reply from @coastal.fit.studio: Sure, dana@coastalfit.co or 512-555-0142"], ["aib", "AI ReplyDraft intent=interested contact=email+phone"], ["outb", "→ CRM contact.upsert dana@coastalfit.co"], ["stb", "● stage REPLIED → CONTACT_CAPTURED"], ["outb", "→ CRM pipeline.stage CONTACT_CAPTURED"]] },
+  { t: "Day 0 · 15:41", title: "Contact captured", d: "They share an email and phone. The CRM is checked again, the AI pulls them out, and the CRM contact is created.", stage: "CONTACT_CAPTURED", focus: "ai",
+    hops: [["aop-core", false], ["core-crm", false], ["core-crm", true], ["ai-core", true], ["ai-core", false], ["core-crm", false]], log: [["inb", "← AOP reply from @coastal.fit.studio: Sure, dana@coastalfit.co or 512-555-0142"], ["outb", "→ CRM contact.lookup @coastal.fit.studio"], ["inb", "← @coastal.fit.studio not in CRM: using AOP data"], ["aib", "AI ReplyDraft intent=interested contact=email+phone"], ["outb", "→ CRM contact.upsert dana@coastalfit.co"], ["stb", "● stage REPLIED → CONTACT_CAPTURED"], ["outb", "→ CRM pipeline.stage CONTACT_CAPTURED"]] },
   { t: "Day 0 · 15:41", title: "Booking link sent", d: "The AI sends the Calendly link through the AOP.", stage: "CONTACT_CAPTURED", focus: "calendly",
     hops: [["aop-core", true]], log: [["outb", "→ AOP send_message → @coastal.fit.studio"]] },
   { t: "Day 0 · 16:05", title: "Call booked", d: "Calendly webhook. Confirmation email now; reminders and follow-ups scheduled in the CRM with their send times.", stage: "CALL_BOOKED", focus: "calendly",
