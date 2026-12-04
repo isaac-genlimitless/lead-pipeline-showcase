@@ -71,8 +71,8 @@ kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bot
 .menu-list button:hover { background: var(--bg); }
 .menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
 
-.main { display: grid; grid-template-columns: 236px minmax(0, 1fr) 400px; min-height: 0; }
-.center { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
+.main { display: grid; grid-template-columns: 236px minmax(0, 1fr) auto; min-height: 0; }
+.center { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
 
 /* Palette */
 .palette { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding: 12px 10px 20px; display: grid; align-content: start; gap: 14px; }
@@ -139,30 +139,89 @@ kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bot
 .drop-hint { position: absolute; inset: 10px; border: 2px dashed var(--signal); border-radius: 14px; pointer-events: none; display: none; }
 .viewport.dropping .drop-hint { display: block; }
 
-/* Run panel */
-.runp { background: var(--surface); border-top: 1px solid var(--line); display: grid; grid-template-rows: auto 1fr; max-height: 300px; }
-.runp.collapsed { grid-template-rows: auto 0; }
-.runp.collapsed .runlog { display: none; }
-.runbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; }
-.runbar select { width: auto; max-width: 220px; }
+/* Sidebar: rail of sections + a closeable panel */
+.side { display: flex; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+.panel { width: 400px; display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; border-right: 1px solid var(--line); }
+.side.closed .panel { display: none; }
+.sec-host { display: none; min-height: 0; }
+.sec-host.on { display: grid; }
+.rail { width: 64px; display: flex; flex-direction: column; gap: 2px; padding: 8px 6px; align-items: stretch; }
+.rail button { display: grid; justify-items: center; gap: 2px; border: 0; border-radius: 9px; padding: 8px 2px 6px; background: transparent; color: var(--muted); font-size: 10.5px; font-weight: 500; position: relative; }
+.rail button .ri { font-size: 17px; line-height: 1; color: var(--ink); opacity: .75; }
+.rail button:hover:not(:disabled) { background: var(--bg); color: var(--ink); }
+.rail button[aria-current="true"] { background: color-mix(in srgb, var(--signal) 14%, transparent); color: var(--ink); }
+.rail button[aria-current="true"] .ri { opacity: 1; }
+.rail button .dot { position: absolute; top: 5px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--signal); display: none; }
+.rail button[data-live="true"] .dot { display: block; background: var(--err); }
+.rail .rail-sp { flex: 1; }
+.panel-head { padding: 14px 16px 10px; display: grid; gap: 6px; border-bottom: 1px solid var(--line); }
+.panel-head h2 { font: 600 18px var(--f-display); margin: 0; }
+.panel-body { overflow-y: auto; padding: 14px 16px 40px; display: grid; gap: 14px; align-content: start; min-height: 0; }
+.xbtn { font-size: 15px; line-height: 1; padding: 4px 8px; }
+.sec-run, .sec-hist, .sec-live { grid-template-rows: auto minmax(0, 1fr); }
+.runform { display: grid; gap: 10px; }
+.runform .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.modepill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.modepill i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); font-style: normal; }
+.modepill.live i { background: var(--err); }
+.modepill button { padding: 0; border: 0; background: none; color: var(--in); font-size: 12px; text-decoration: underline; }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; border-radius: 0; padding: 5px 10px; background: transparent; }
+.seg button { border: 0; border-radius: 0; padding: 6px 14px; background: transparent; }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-.runlog { overflow-y: auto; border-top: 1px solid var(--line); padding: 4px 0; min-height: 0; font-size: 13px; }
-.runlog .empty { padding: 18px 16px; color: var(--muted); }
-.le { display: grid; grid-template-columns: 22px 190px 1fr auto; gap: 8px; padding: 5px 14px; align-items: baseline; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
-.le .st { font: 600 12px var(--f-mono); text-align: center; }
-.le.ok .st { color: var(--ok); } .le.error .st { color: var(--err); } .le.skip .st, .le.stop .st { color: var(--muted); } .le.warn .st { color: var(--warn); }
-.le .who { font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.le .who:hover { text-decoration: underline; }
-.le .ms { font: 11px var(--f-mono); color: var(--muted); }
-.le details { grid-column: 2 / 5; }
-.le summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-.le pre { margin: 6px 0 4px; background: var(--code-bg); color: var(--code-fg); padding: 10px 12px; border-radius: 8px; font: 12px/1.5 var(--f-mono); overflow-x: auto; max-height: 260px; }
-.le.final { background: var(--surface-2); }
+.empty-note { padding: 6px 2px; color: var(--muted); font-size: 13px; }
+
+/* Run story: what happened, in plain words; click a step for the technical detail */
+.story { display: grid; gap: 0; position: relative; }
+.story-head { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); margin-bottom: 10px; }
+.story-head b { font: 600 15px/1.3 var(--f-display); }
+.story-head .meta { font-size: 12px; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.badge2 { font: 600 10.5px var(--f-mono); padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); }
+.badge2.live { color: var(--err); border-color: color-mix(in srgb, var(--err) 50%, var(--line)); }
+.badge2.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); }
+.badge2.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 50%, var(--line)); }
+.st-item { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 0 10px; position: relative; }
+.st-item::before { content: ""; position: absolute; left: 14.5px; top: 30px; bottom: -2px; width: 1.5px; background: var(--line); }
+.st-item:last-child::before { display: none; }
+.st-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; background: var(--surface-2); border: 1.5px solid var(--line); z-index: 1; }
+.st-item.error .st-ic { border-color: var(--err); }
+.st-item.warn .st-ic { border-color: var(--warn); }
+.st-item.minor .st-ic { width: 18px; height: 18px; margin: 6px; font-size: 10px; color: var(--muted); }
+.st-btn { display: grid; gap: 2px; text-align: left; white-space: normal; border: 0; background: transparent; padding: 4px 8px 12px; margin-left: -8px; border-radius: 8px; font-weight: 400; font-size: 13.5px; width: calc(100% + 8px); }
+.st-btn:hover:not(:disabled) { background: var(--bg); }
+.st-title { font-weight: 600; line-height: 1.35; display: flex; gap: 8px; align-items: baseline; }
+.st-title .chev { margin-left: auto; color: var(--muted); font: 11px var(--f-mono); flex: none; transition: transform .15s; }
+.st-item.open .st-title .chev { transform: rotate(90deg); }
+.st-item.minor .st-title { font-weight: 400; color: var(--muted); font-size: 12.5px; }
+.st-item.skip .st-title, .st-item.stop .st-title { color: var(--muted); }
+.st-item.error .st-title { color: var(--err); }
+.st-text { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.st-quote { margin: 4px 0 2px; padding: 7px 10px; border-left: 3px solid var(--line-strong); background: var(--surface-2); border-radius: 0 8px 8px 0; font-size: 13px; color: var(--ink); }
+.st-list { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink); }
+.st-note { font-size: 12px; color: var(--warn); }
+.st-item.error .st-note { color: var(--err); }
+.st-tech { grid-column: 2; display: none; gap: 8px; padding: 2px 0 14px; }
+.st-item.open .st-tech { display: grid; }
+.st-tech .techline { font: 11.5px/1.5 var(--f-mono); color: var(--muted); word-break: break-word; }
+.st-tech pre { margin: 0; background: var(--code-bg); color: var(--code-fg); padding: 10px 12px; border-radius: 8px; font: 11.5px/1.5 var(--f-mono); overflow: auto; max-height: 320px; }
+.st-tech .row button { font-size: 12px; }
+.st-running .st-ic { border-color: var(--signal); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--signal) 25%, transparent); } }
+.hist-list { display: grid; gap: 8px; }
+.hist-card { display: grid; gap: 4px; text-align: left; white-space: normal; padding: 10px 12px; border-radius: 10px; font-weight: 400; background: var(--surface-2); border-color: var(--line); }
+.hist-card b { font: 600 13.5px/1.3 var(--f-display); }
+.hist-card .meta { font-size: 11.5px; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.check-list { display: grid; gap: 6px; }
+.chk { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); font-size: 13px; }
+.chk .m { font-weight: 700; text-align: center; }
+.chk.ok .m { color: var(--ok); } .chk.no .m { color: var(--err); } .chk.maybe .m { color: var(--warn); }
+.chk small { display: block; color: var(--muted); font-size: 12px; }
+.chk button { font-size: 12px; padding: 3px 8px; }
+.endpoint { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
+.endpoint .url { display: flex; gap: 6px; align-items: center; font: 12px var(--f-mono); word-break: break-all; }
+.endpoint small { color: var(--muted); font-size: 11.5px; }
 
 /* Inspector */
-.insp { background: var(--surface); border-left: 1px solid var(--line); display: grid; grid-template-rows: auto auto 1fr; min-height: 0; }
+.insp { grid-template-rows: auto auto 1fr; }
 .insp-head { padding: 14px 16px 10px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
 .insp-head .nameinput { font: 600 18px var(--f-display); border: 1px solid transparent; background: transparent; padding: 2px 5px; margin-left: -6px; }
 .insp-head .nameinput:hover { border-color: var(--line); }
@@ -259,16 +318,20 @@ kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bot
 .mp-lines circle { fill: var(--in); }
 .modal.wide { width: min(1180px, 100%); max-height: 92vh; }
 @media (max-width: 860px) { .mp.wide { grid-template-columns: minmax(0, 1fr); } .mp.wide .mp-gutter, .mp-lines { display: none; } }
-@media (max-width: 1100px) { .main { grid-template-columns: 210px minmax(0, 1fr) 340px; } }
+@media (max-width: 1100px) { .main { grid-template-columns: 210px minmax(0, 1fr) auto; } .panel { width: 340px; } }
 @media (max-width: 860px) {
   .only-narrow { display: inline-flex; }
   .hide-narrow { display: none !important; }
   .main { grid-template-columns: minmax(0, 1fr); }
   .palette { position: fixed; left: 0; top: 52px; bottom: 0; width: 260px; z-index: 40; transform: translateX(-105%); transition: transform .2s; box-shadow: 4px 0 20px rgba(0,0,0,.2); }
   .palette.open { transform: none; }
-  .insp { position: fixed; left: 0; right: 0; bottom: 0; height: 62vh; z-index: 40; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 16px 16px 0 0; transform: translateY(105%); transition: transform .2s; box-shadow: 0 -6px 24px rgba(0,0,0,.2); }
-  .insp.open { transform: none; }
-  .le { grid-template-columns: 22px 120px 1fr; } .le .ms { display: none; }
+  .center { padding-bottom: 58px; }
+  .side { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; flex-direction: column; border-left: 0; border-top: 1px solid var(--line-strong); box-shadow: 0 -6px 24px rgba(0,0,0,.14); }
+  .side:not(.closed) { border-radius: 16px 16px 0 0; }
+  .panel { width: auto; height: 62vh; height: 62dvh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .rail { width: auto; flex-direction: row; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); }
+  .rail button { flex: 1; }
+  .rail .rail-sp { display: none; }
   .brand input { width: 170px; }
 }
 </style>
@@ -289,6 +352,7 @@ kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bot
       <button class="ghost hide-narrow" id="undoBtn" title="Undo (⌘Z)">↶ Undo</button>
       <button class="ghost hide-narrow" id="redoBtn" title="Redo (⇧⌘Z)">↷ Redo</button>
       <button class="issues-btn" id="issuesBtn" data-n="0">✓ Valid</button>
+      <button class="primary hide-narrow" id="topRun" title="Run a test (⌘↵)">▶ Test</button>
       <div class="menu" id="fileMenu">
         <button id="fileBtn" aria-haspopup="true">Workflow ▾</button>
         <div class="menu-list" role="menu">
@@ -329,26 +393,54 @@ kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bot
         <div class="canvas-hint hide-narrow">Scroll to pan · <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+scroll to zoom · <kbd>Del</kbd> removes · <kbd>⌘D</kbd> duplicates</div>
       </div>
 
-      <div class="runp" id="runp">
-        <div class="runbar">
-          <button class="ghost sm" id="runCollapse" aria-label="Collapse run panel">▾</button>
-          <b style="font:600 13px var(--f-display)">Test run</b>
-          <select id="runTrigger" aria-label="Trigger to test"></select>
-          <span class="muted hide-narrow" style="font-size:12px">lead starts at</span>
-          <select id="runStage" aria-label="Lead stage at the start"></select>
-          <div class="seg" role="group" aria-label="Run mode">
-            <button id="modeDry" aria-pressed="true" title="Outbound calls are recorded, not sent">Dry run</button>
-            <button id="modeLive" aria-pressed="false" title="Outbound calls are POSTed to the URLs in Environment">Live</button>
-          </div>
-          <button class="primary" id="runBtn">▶ Run</button>
-          <button class="ghost sm" id="runClear">Clear</button>
-          <span class="muted" id="runSummary" style="margin-left:auto;font:12px var(--f-mono)"></span>
-        </div>
-        <div class="runlog" id="runlog"><div class="empty">Pick a trigger and press Run. The trigger's sample event goes through every connected block: schemas are checked, signatures computed, conditions evaluated and every outbound request is shown exactly as it would be sent.</div></div>
-      </div>
     </section>
 
-    <aside class="insp" id="insp" aria-label="Inspector"></aside>
+    <aside class="side" id="side" aria-label="Sidebar">
+      <div class="panel" id="panel">
+        <div class="sec-host insp" id="insp" data-sec="edit" aria-label="Inspector"></div>
+
+        <div class="sec-host sec-run" id="secRun" data-sec="run">
+          <div class="panel-head">
+            <div class="row"><span class="eyebrow">Test run</span><span class="grow"></span><button class="ghost xbtn" data-close aria-label="Close sidebar" title="Close (⌘\)">✕</button></div>
+            <div class="runform">
+              <label class="f"><span>What happens</span><select id="runTrigger" aria-label="Trigger to test"></select></label>
+              <div class="two">
+                <label class="f"><span>The lead is at</span><select id="runStage" aria-label="Lead stage at the start"></select></label>
+                <label class="f"><span>&nbsp;</span><button class="primary" id="runBtn">▶ Run test</button></label>
+              </div>
+              <div class="row"><span class="modepill" id="modePill"><i></i><span id="modeText">Dry run: nothing is sent</span> · <button id="modeLink">change</button></span><span class="muted" id="runSummary" hidden></span></div>
+            </div>
+          </div>
+          <div class="panel-body" id="runlog"></div>
+        </div>
+
+        <div class="sec-host sec-hist" id="secHist" data-sec="history">
+          <div class="panel-head">
+            <div class="row"><span class="eyebrow">History</span><span class="grow"></span><button class="ghost sm" id="histClear">Clear history</button><button class="ghost xbtn" data-close aria-label="Close sidebar" title="Close (⌘\)">✕</button></div>
+            <h2>What happened</h2>
+          </div>
+          <div class="panel-body" id="histBody"></div>
+        </div>
+
+        <div class="sec-host sec-live" id="secLive" data-sec="live">
+          <div class="panel-head">
+            <div class="row"><span class="eyebrow">Go live</span><span class="grow"></span><button class="ghost xbtn" data-close aria-label="Close sidebar" title="Close (⌘\)">✕</button></div>
+            <h2>Connect it for real</h2>
+          </div>
+          <div class="panel-body" id="liveBody"></div>
+        </div>
+      </div>
+
+      <nav class="rail" aria-label="Sidebar sections">
+        <button data-go="block" title="Edit the selected block"><span class="ri">✎</span>Block</button>
+        <button data-go="settings" title="Pipeline settings"><span class="ri">⚙</span>Settings</button>
+        <button data-go="run" title="Test run (⌘↵)"><span class="ri">▶</span>Test</button>
+        <button data-go="history" title="Run history"><span class="ri">↺</span>History</button>
+        <button data-go="live" id="railLive" title="Go live"><span class="ri">⏻</span>Go live<span class="dot"></span></button>
+        <span class="rail-sp"></span>
+        <button data-toggle title="Hide or show the panel (⌘\)" class="hide-narrow"><span class="ri" id="railToggleIc">⇥</span><span id="railToggleTx">Hide</span></button>
+      </nav>
+    </aside>
   </div>
 </div>
 
@@ -1000,7 +1092,7 @@ function addNode(presetId, x, y) {
   if (cfg.urlEnv && !wf.env.some((e) => e.key === cfg.urlEnv)) wf.env.push({ key: cfg.urlEnv, value: "", secret: false });
   const n = { id: uid(), type: p.type, x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID, name: p.name, key: uniqueKey(p.name), notes: "", config: cfg };
   wf.nodes.push(n); sel = { kind: "node", id: n.id }; tab[n.id] = null;
-  commit(); renderAll(); closeDrawers(); openInspectorNarrow();
+  commit(); renderAll(); closeDrawers(); openSide("block");
   toast(`Added ${p.name}. Drag from its right-hand dot to connect it.`);
 }
 function addEdge(from, port, to) {
@@ -1025,11 +1117,12 @@ function duplicateNode(id) {
   if (m.type === "trigger.webhook") { let p = m.config.path + "-copy", i = 2; while (wf.nodes.some((x) => x.type === "trigger.webhook" && x.config.path === p)) p = m.config.path + "-copy" + i++; m.config.path = p; }
   wf.nodes.push(m); sel = { kind: "node", id: m.id }; commit(); renderAll();
 }
-function select(s) {
+function select(s, opts = {}) {
   sel = s;
   $$(".node.sel").forEach((e) => e.classList.remove("sel"));
   if (s?.kind === "node") nodesEl.querySelector(`[data-id="${CSS.escape(s.id)}"]`)?.classList.add("sel");
-  renderEdges(); renderInspector(); if (s) openInspectorNarrow();
+  if (s) { side.section = "block"; if (!opts.stay) side.open = true; } else if (side.section === "block") side.section = "settings";
+  renderEdges(); renderInspector(); renderSide();
 }
 function tidy() { wf.nodes.forEach((n) => { n.x = Math.round(n.x / 20) * 20; n.y = Math.round(n.y / 20) * 20; }); commit(); renderNodes(); }
 
@@ -1063,14 +1156,14 @@ function tabsFor(n) {
   }
 }
 function renderInspector() {
-  if (!sel) return renderPipelineInspector();
+  if (!sel || side.section === "settings") return renderPipelineInspector();
   if (sel.kind === "edge") {
     const e = wf.edges.find((x) => x.id === sel.id); if (!e) { sel = null; return renderPipelineInspector(); }
     const a = node(e.from), b = node(e.to), port = outPorts(a).find((p) => p.i === e.port);
-    insp.innerHTML = `<div class="insp-head"><span class="eyebrow">Connection</span><h2 style="font:600 18px var(--f-display);margin:0">${esc(a.name)} → ${esc(b.name)}</h2></div><div></div>
+    insp.innerHTML = `<div class="insp-head"><div class="row"><span class="eyebrow">Connection</span><span class="grow"></span><button class="ghost xbtn" id="closeInsp" aria-label="Close sidebar">✕</button></div><h2 style="font:600 18px var(--f-display);margin:0">${esc(a.name)} → ${esc(b.name)}</h2></div><div></div>
       <div class="insp-body">${port?.label ? `<div class="note">Taken when the router picks <b>${esc(port.label)}</b>.</div>` : `<div class="note">Runs <b>${esc(b.name)}</b> after <b>${esc(a.name)}</b> finishes. Blocks with several outgoing connections run them all, top to bottom.</div>`}
       <div class="row"><button class="danger" id="delEdge">Delete connection</button><button class="ghost" id="selA">Select ${esc(a.name)}</button></div></div>`;
-    $("#delEdge").onclick = () => removeEdge(e.id); $("#selA").onclick = () => select({ kind: "node", id: a.id });
+    $("#closeInsp").onclick = () => closeSide(); $("#delEdge").onclick = () => removeEdge(e.id); $("#selA").onclick = () => select({ kind: "node", id: a.id });
     return;
   }
   const n = node(sel.id); if (!n) { sel = null; return renderPipelineInspector(); }
@@ -1078,7 +1171,7 @@ function renderInspector() {
   const ct = cat(n);
   insp.innerHTML = `<div class="insp-head c-${ct}">
       <div class="row"><span class="tag">${CATS[ct].tag} · ${esc(n.type)}</span><span class="grow"></span>
-        <button class="ghost sm" id="dupBtn" title="Duplicate (⌘D)">Duplicate</button><button class="ghost sm danger" id="delBtn" title="Delete (Del)">Delete</button><button class="ghost sm only-narrow" id="closeInsp">✕</button></div>
+        <button class="ghost sm" id="dupBtn" title="Duplicate (⌘D)">Duplicate</button><button class="ghost sm danger" id="delBtn" title="Delete (Del)">Delete</button><button class="ghost xbtn" id="closeInsp" aria-label="Close sidebar" title="Close (⌘\)">✕</button></div>
       <input class="nameinput" id="nodeName" value="${esc(n.name)}" aria-label="Block name" spellcheck="false">
       ${["ai.agent", "logic.transform", "action.http", "logic.lead"].includes(n.type) ? `<div class="row muted" style="font-size:12px">Output as <span class="mono" style="color:var(--ink)">{{steps.</span><input class="mono" id="nodeKey" value="${esc(n.key)}" style="width:150px;padding:2px 6px;font-size:12px"><span class="mono" style="color:var(--ink)">}}</span></div>` : ""}
     </div>
@@ -1089,7 +1182,7 @@ function renderInspector() {
   const keyIn = $("#nodeKey");
   if (keyIn) keyIn.onchange = (ev) => { const old = n.key; n.key = uniqueKey(ev.target.value || n.name, n.id); ev.target.value = n.key; if (old !== n.key) { renameStepRefs(old, n.key); toast(`References to steps.${old} now point to steps.${n.key}`); } commit(); renderNodes(); };
   $("#dupBtn").onclick = () => duplicateNode(n.id); $("#delBtn").onclick = () => removeNode(n.id);
-  $("#closeInsp").onclick = () => insp.classList.remove("open");
+  $("#closeInsp").onclick = () => closeSide();
   $$(".tabs [data-tab]", insp).forEach((b) => (b.onclick = () => { tab[n.id] = b.dataset.tab; renderInspector(); }));
   renderNodeTab(n, t, $("#ibody"));
 }
@@ -1681,9 +1774,9 @@ function wireCopy() { $$("[data-copy]").forEach((b) => (b.onclick = (ev) => { ev
 function renderPipelineInspector() {
   const tabs = [["overview", "Pipeline"], ["env", "Environment"], ["stages", "Stages"]];
   const t = tabs.find(([k]) => k === tab.__wf) ? tab.__wf : "overview";
-  insp.innerHTML = `<div class="insp-head"><div class="row"><span class="eyebrow">Pipeline settings</span><span class="grow"></span><button class="ghost sm only-narrow" id="closeInsp">✕</button></div><h2 style="font:600 18px var(--f-display);margin:0">${esc(wf.meta.name)}</h2></div>
+  insp.innerHTML = `<div class="insp-head"><div class="row"><span class="eyebrow">Pipeline settings</span><span class="grow"></span><button class="ghost xbtn" id="closeInsp" aria-label="Close sidebar" title="Close (⌘\)">✕</button></div><h2 style="font:600 18px var(--f-display);margin:0">${esc(wf.meta.name)}</h2></div>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${k === t}">${l}</button>`).join("")}</div><div class="insp-body" id="ibody"></div>`;
-  $("#closeInsp").onclick = () => insp.classList.remove("open");
+  $("#closeInsp").onclick = () => closeSide();
   $$(".tabs [data-tab]", insp).forEach((b) => (b.onclick = () => { tab.__wf = b.dataset.tab; renderPipelineInspector(); }));
   const body = $("#ibody");
   if (t === "overview") {
@@ -1693,7 +1786,7 @@ function renderPipelineInspector() {
     body.innerHTML = `<div class="stats">${[["trigger", "triggers"], ["ai", "agents"], ["logic", "logic"], ["action", "actions"]].map(([c, l]) => `<div class="stat"><b>${count(c)}</b><span>${l}</span></div>`).join("")}</div>
       ${fText("desc", "Description", wf.meta.description, { area: true, rows: 3 })}
       <div class="sec"><h3>Endpoints</h3><div class="trig-list">${trig.map((n) => `<button data-sel="${esc(n.id)}"><b>${esc(n.name)}</b><small>${n.type === "trigger.webhook" ? esc(`${n.config.method} ${base}${n.config.path}`) : esc(subtitle(n))}</small></button>`).join("") || `<p class="muted">No triggers yet. Add one from the left.</p>`}</div></div>
-      <div class="note">Click a block to edit it. Your changes are saved in this browser; use <b>Workflow → Export</b> to keep a copy or share it.</div>`;
+      <div class="note">Click a block to edit it. Your changes are saved in this browser; use <b>Workflow → Export</b> or <b>Go live</b> to keep a copy or share it.</div>`;
     bindText("desc", (v) => (wf.meta.description = v));
     $$("[data-sel]", body).forEach((b) => (b.onclick = () => select({ kind: "node", id: b.dataset.sel })));
   } else if (t === "env") {
@@ -1756,48 +1849,235 @@ function renderRunBar() {
 }
 $("#runTrigger").onchange = syncRunStage;
 $("#runStage").onchange = (ev) => { const n = node($("#runTrigger").value); if (n) { n.config.testStage = ev.target.value; commit(); } };
-$("#modeDry").onclick = () => setMode("dry"); $("#modeLive").onclick = () => setMode("live");
+$("#modeLink").onclick = () => openSide("live");
 function setMode(m) {
   if (m === "live" && runMode !== "live") {
     const urls = wf.nodes.filter((n) => n.type === "action.http").map((n) => envMap()[n.config.urlEnv]).filter(Boolean);
-    toast(urls.length ? `Live: actions POST to the ${new Set(urls).size} URL(s) set in Environment` : "Live mode: set CRM/AOP/SMS URLs in Environment first; empty ones are only recorded");
+    toast(urls.length ? `Live: test runs POST to the ${new Set(urls).size} URL(s) set in Environment` : "Live mode: set CRM/AOP/SMS URLs in Environment first; empty ones are only recorded");
   }
-  runMode = m; $("#modeDry").setAttribute("aria-pressed", m === "dry"); $("#modeLive").setAttribute("aria-pressed", m === "live");
+  runMode = m; renderModeBits(); if (side.section === "live") renderLive();
 }
-$("#runCollapse").onclick = () => { const c = $("#runp").classList.toggle("collapsed"); $("#runCollapse").textContent = c ? "▸" : "▾"; };
-$("#runClear").onclick = () => { runStatus = {}; hotEdges.clear(); lastRun = null; renderNodes(); $("#runlog").innerHTML = `<div class="empty">Cleared.</div>`; $("#runSummary").textContent = ""; };
+function renderModeBits() {
+  const live = runMode === "live";
+  $("#modePill").classList.toggle("live", live);
+  $("#modeText").textContent = live ? "Live: messages are really sent" : "Dry run: nothing is sent";
+  $("#railLive").dataset.live = live;
+}
 $("#runBtn").onclick = () => runTest();
+$("#topRun").onclick = () => { openSide("run"); runTest(); };
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function logEntry(e) {
-  const log = $("#runlog"); if (log.querySelector(".empty")) log.innerHTML = "";
-  const div = document.createElement("div"); div.className = `le ${e.status}${e.final ? " final" : ""}`;
-  div.innerHTML = `<span class="st">${RUN_MARK[e.status] || "•"}</span><span class="who" ${e.node ? `data-sel="${esc(e.node.id)}"` : ""}>${esc(e.node ? e.node.name : e.who || "")}</span><span>${esc(e.summary)}</span><span class="ms">${e.ms != null ? e.ms + " ms" : ""}</span>${e.data !== undefined ? `<details><summary>${esc(e.dataLabel || "Details")}</summary><pre>${esc(typeof e.data === "string" ? e.data : pretty(e.data))}</pre></details>` : ""}`;
-  div.querySelector("[data-sel]")?.addEventListener("click", () => select({ kind: "node", id: e.node.id }));
-  log.appendChild(div); log.scrollTop = log.scrollHeight;
+/* ---------------- Sidebar ---------------- */
+const side = { open: true, section: "settings" };
+const SIDE_KEY = STORE + ":side";
+function loadSide() { try { const d = JSON.parse(localStorage.getItem(SIDE_KEY) || "null"); if (d) { side.open = d.open !== false; if (["settings", "run", "history", "live"].includes(d.section)) side.section = d.section; } } catch {} if (matchMedia("(max-width: 860px)").matches) side.open = false; }
+function saveSide() { try { localStorage.setItem(SIDE_KEY, JSON.stringify({ open: side.open, section: side.section === "block" ? "settings" : side.section })); } catch {} }
+function openSide(sec) {
+  if (sec === "block" && !sel) sec = "settings";
+  const was = side.section; side.section = sec || side.section; side.open = true;
+  if (was !== side.section && (was === "settings" || side.section === "settings" || side.section === "block")) renderInspector();
+  if (side.section === "history") histOpen = null;
+  renderSide();
 }
-async function runTest() {
+function closeSide() { side.open = false; renderSide(); }
+function renderSide() {
+  const el = $("#side"); el.classList.toggle("closed", !side.open);
+  const host = side.section === "block" || side.section === "settings" ? "edit" : side.section;
+  $$(".sec-host", el).forEach((h) => h.classList.toggle("on", h.dataset.sec === host));
+  $$(".rail [data-go]", el).forEach((b) => { b.setAttribute("aria-current", side.open && b.dataset.go === side.section); if (b.dataset.go === "block") b.disabled = !sel; });
+  $("#railToggleIc").textContent = side.open ? "⇥" : "⇤"; $("#railToggleTx").textContent = side.open ? "Hide" : "Show";
+  if (side.open && side.section === "history") renderHistory();
+  if (side.open && side.section === "live") renderLive();
+  saveSide();
+}
+$$("#side .rail [data-go]").forEach((b) => (b.onclick = () => { const g = b.dataset.go; if (side.open && side.section === g && !(g === "history" && histOpen)) closeSide(); else openSide(g); }));
+$("#side .rail [data-toggle]").onclick = () => (side.open ? closeSide() : openSide(side.section));
+$$("#side [data-close]").forEach((b) => (b.onclick = closeSide));
+
+/* ---------------- Run story: plain words first, the JSON one click away ---------------- */
+const RUNS_KEY = STORE + ":runs";
+let runs = [], curRun = null, histOpen = null;
+function loadRuns() { try { runs = JSON.parse(localStorage.getItem(RUNS_KEY) || "[]"); if (!Array.isArray(runs)) runs = []; } catch { runs = []; } curRun = runs[0] || null; }
+function saveRuns() {
+  for (let keep = 25; keep >= 1; keep = Math.floor(keep / 2)) { try { localStorage.setItem(RUNS_KEY, JSON.stringify(runs.slice(0, keep))); runs = runs.slice(0, Math.max(keep, 1)); return; } catch {} }
+}
+const stageName = (s) => (s ? String(s).toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : "no stage");
+const cap = (s) => String(s || "").replace(/^./, (c) => c.toUpperCase());
+const tplName = (t) => cap(String(t || "").replace(/[-_]+/g, " ").trim());
+function when(iso) { const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }
+function ago(iso) { const s = (Date.now() - Date.parse(iso)) / 1000; if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + " min ago"; if (s < 86400) return Math.floor(s / 3600) + " h ago"; return new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" }); }
+function money(cents, cur) { try { return (cents / 100).toLocaleString([], { style: "currency", currency: String(cur || "usd").toUpperCase() }); } catch { return (cents / 100).toFixed(2) + " " + cur; } }
+const who = (lead) => lead?.first_name || lead?.handle || "the lead";
+const FIELD_WORDS = { email: "email", phone: "phone number", first_name: "first name", last_message: "latest message", platform: "platform", conversation_id: "conversation", handle: "handle", call_at: "call time", call_booked_at: "booking time", amount_paid: "amount paid", customer_at: "customer date", dm_opt_out: "DM opt-out", sms_opt_out: "SMS opt-out" };
+const fieldList = (ks) => { const w = ks.map((k) => FIELD_WORDS[k] || k.replace(/_/g, " ")); return w.length <= 1 ? w.join("") : w.slice(0, -1).join(", ") + " and " + w.at(-1); };
+
+// Turns one block's result into a sentence about the person.
+function narrate(n, r, ctx, before) {
+  const c = n.config, p = who(ctx.lead), pb = who(before);
+  const st = { status: r.status };
+  if (r.summary?.startsWith("Skipped: run-if")) return { ...st, icon: "–", minor: true, title: `Skipped “${n.name}”`, text: "Its “run only if” condition wasn't met." };
+  if (r.status === "error" && r.summary?.startsWith("Crashed")) return { ...st, icon: "✕", title: `“${n.name}” broke`, note: r.summary };
+  switch (n.type) {
+    case "trigger.webhook": {
+      const e = c.sample || {};
+      if (r.status === "skip") return { ...st, icon: "–", minor: true, title: `${n.name} wasn't part of this run` };
+      if (r.status === "error") return { ...st, icon: "✕", title: `${n.name} sent something we couldn't accept`, note: "The event didn't match its schema, so it was turned away and nothing else happened." };
+      const note = r.status === "warn" ? "The signature was checked with an empty secret. Set it in Settings → Environment." : "";
+      const plat = cap(e.platform || "");
+      if (e.type === "message.received") return { ...st, icon: "💬", title: `${pb} replied${plat ? " on " + plat : ""}`, quote: e.text, note };
+      if (e.type === "message.sent") return { ...st, icon: "💬", title: `We messaged ${pb}${plat ? " on " + plat : ""}`, quote: e.text, note };
+      if (/^invitee\.created/.test(e.event || "")) return { ...st, icon: "📅", title: `${e.payload?.name?.split(" ")[0] || pb} booked a ${e.payload?.scheduled_event?.name || "call"}`, text: e.payload?.scheduled_event?.start_time ? `For ${when(e.payload.scheduled_event.start_time)}` : "", note };
+      if (/^invitee\.canceled/.test(e.event || "")) return { ...st, icon: "📅", title: `${e.payload?.name?.split(" ")[0] || pb} ${e.payload?.rescheduled ? "rescheduled" : "canceled"} their call`, note };
+      if (/^checkout\.session/.test(e.type || "")) { const o = e.data?.object || {}; const nm = o.customer_details?.name?.split(" ")[0] || pb; return { ...st, icon: "💳", title: o.payment_status === "paid" ? `${nm} paid ${money(o.amount_total, o.currency)}` : `${nm} finished checkout (payment ${o.payment_status || "pending"})`, note }; }
+      if (Array.isArray(e.transcript)) { const answers = e.transcript.filter((m) => m.role !== "bot").length; return { ...st, icon: "🗨", title: `${pb} finished the onboarding chat`, text: `${answers} answer${answers === 1 ? "" : "s"} to the setup questions`, note }; }
+      return { ...st, icon: "⇢", title: `${n.name} sent an event`, note };
+    }
+    case "trigger.schedule": return { ...st, icon: "⏱", title: "The timer went off", text: "Checks every lead on a schedule." };
+    case "logic.lead": {
+      if (r.status === "stop") return { ...st, icon: "?", title: "We couldn't tell who this was", text: "No matching lead, so the event was ignored and nothing else happened." };
+      if (r.status === "error") return { ...st, icon: "✕", title: "Couldn't look up the lead", note: r.summary };
+      const changed = Object.keys(ctx.lead).filter((k) => k !== "stage_history" && JSON.stringify(before[k]) !== JSON.stringify(ctx.lead[k]));
+      const created = r.summary.startsWith("Created");
+      if (c.mode === "update") {
+        if (changed.includes("dm_opt_out") || changed.includes("sms_opt_out")) return { ...st, icon: "🚫", title: `${p} won't get any more messages`, text: "Marked as opted out of DMs and texts." };
+        return { ...st, icon: "👤", title: changed.length ? `Saved ${p}'s ${fieldList(changed)}` : `Nothing new to save for ${p}`, minor: !changed.length };
+      }
+      return { ...st, icon: "👤", minor: !created && !changed.length, title: created ? `New lead: ${p}` : `Recognized ${p}`, text: changed.length ? `Updated their ${fieldList(changed)}.` : "" };
+    }
+    case "logic.router": {
+      const label = r.summary.replace(/^→\s*/, "");
+      if (r.status === "stop") return { ...st, icon: "⑂", minor: true, title: `“${n.name}” — none of the paths applied, so this branch stops` };
+      return { ...st, icon: "⑂", minor: true, title: `${n.name.replace(/\?$/, "")}: ${label.replace(/ \(no branch matched\)$/, "")}` };
+    }
+    case "logic.filter": return r.status === "stop" ? { ...st, icon: "▽", title: `Stopped at “${n.name}”`, text: "The condition didn't hold, so nothing after it ran." } : { ...st, icon: "▽", minor: true, title: `Passed “${n.name}”` };
+    case "logic.stage": {
+      if (r.summary.startsWith("Already")) return { ...st, icon: "→", minor: true, title: `${p} is already at ${stageName(c.to)}` };
+      if (r.summary.startsWith("Ignored")) return { ...st, icon: "→", minor: true, title: `${p} stays at ${stageName(before.stage)}`, text: `Moving to ${stageName(c.to)} isn't allowed from there (Settings → Stages).` };
+      return { ...st, icon: "→", title: `${p} moved to ${stageName(c.to)}`, text: `Was ${stageName(before.stage)}. The CRM pipeline was updated too.` };
+    }
+    case "logic.delay": return { ...st, icon: "⏸", title: r.status === "stop" ? "Couldn't work out how long to wait" : r.summary.startsWith("Due") ? "No need to wait, it's already time" : "Waits before carrying on", text: r.summary.replace(/ \(skipped in test\)/, "").replace(/^Would wait until (.+)$/, (_, d) => "Until " + when(d)) };
+    case "logic.transform": return { ...st, icon: "{}", minor: true, title: `Prepared the data for the next steps (“${n.name}”)` };
+    case "ai.agent": {
+      if (r.status === "error") return { ...st, icon: "🤖", title: `The AI (“${n.name}”) gave an answer in the wrong shape`, note: r.summary };
+      const o = ctx.steps[n.key] || {};
+      if (typeof o.message === "string") {
+        const mood = { interested: "sounds interested", not_interested: "isn't interested", question: "asked a question", unsubscribe: "asked us to stop", objection: "has an objection" }[o.intent] || (o.intent ? `intent: ${String(o.intent).replace(/_/g, " ")}` : "");
+        return { ...st, icon: "🤖", title: `AI wrote a reply to ${pb}`, quote: o.message, text: [mood && `${pb} ${mood}.`, o.contact && (o.contact.email || o.contact.phone) ? `Spotted their ${[o.contact.email && "email", o.contact.phone && "phone"].filter(Boolean).join(" and ")}.` : ""].filter(Boolean).join(" "), note: o.handoff_to_human ? "Flagged for a human to take over." : "" };
+      }
+      if (o.business_name) return { ...st, icon: "🤖", title: `AI built ${p}'s business profile`, list: [o.business_name, o.niche, o.monthly_lead_goal ? `${o.monthly_lead_goal} leads a month` : "", o.brand_tone ? `${cap(o.brand_tone)} tone` : "", o.must_avoid?.length ? `Avoid: ${o.must_avoid.join(", ")}` : ""].filter(Boolean) };
+      return { ...st, icon: "🤖", title: `AI agent “${n.name}” finished`, text: o.summary || "" };
+    }
+    case "action.http": {
+      if (r.status === "skip") return { ...st, icon: "–", minor: true, title: `${p} already got this, so it wasn't sent again`, text: n.name };
+      const b = (r.data && r.data.body) || resolve(c.body, ctx) || {}, d = b.data || {};
+      const sent = r.status === "ok" && /→ \d/.test(r.summary), dry = !sent && r.status === "ok";
+      const tail = r.status === "error" ? "" : dry ? (runMode === "dry" ? "Dry run: recorded, not sent." : `Not sent: ${c.urlEnv} is empty.`) : "Sent.";
+      const note = r.status === "error" ? r.summary : "";
+      const res = (o) => ({ ...st, ...o, text: [o.text, tail].filter(Boolean).join(" "), note });
+      if (c.target === "aop" || b.action === "send_message") return res({ icon: "💬", title: `${r.status === "error" ? "Couldn't send" : "DM"} to ${p}${b.platform ? " on " + cap(b.platform) : ""}`, quote: b.text });
+      if (c.target === "sms" || (b.to && b.body && !b.event)) return res({ icon: "📱", title: `${r.status === "error" ? "Couldn't text" : "Text to"} ${p}`, quote: b.body });
+      switch (b.event) {
+        case "contact.lookup": {
+          const o = ctx.steps[n.key] || {}, k = o.contact || {};
+          if (r.status === "error") return res({ icon: "🔎", title: `Couldn't check the CRM for ${p}` });
+          const lt = dry && c.readResponse ? "Dry run: used the test response." : sent ? "Checked live." : tail;
+          if (!o.found) return { ...st, icon: "🔎", title: `${p} isn't in the CRM yet`, text: `Using what the DM platform knows instead. ${lt}` };
+          return { ...st, icon: "🔎", title: `${p} is already in the CRM`, text: `${[k.first_name && [k.first_name, k.last_name].filter(Boolean).join(" "), k.company, k.email, k.phone].filter(Boolean).join(" · ")}. ${lt}`, note: k.do_not_contact ? "Marked do-not-contact in the CRM." : "" };
+        }
+        case "email.send": return res({ icon: "✉️", title: `Email to ${p}: ${tplName(d.template)}`, text: d.to ? `To ${d.to}.` : "" });
+        case "sequence.start": return res({ icon: "🗓", title: `Scheduled ${d.steps?.length || 0} message${d.steps?.length === 1 ? "" : "s"} for ${p}`, list: (d.steps || []).map((x) => `${x.channel === "sms" ? "Text" : "Email"} · ${tplName(x.template)} · ${when(x.send_at)}`) });
+        case "sequence.cancel": return res({ icon: "🛑", title: `Canceled ${p}'s scheduled ${Array.isArray(d.channels) ? d.channels.map((x) => (x === "sms" ? "texts" : "emails")).join(" and ") : "messages"}`, text: Array.isArray(d.sequences) ? `Only: ${d.sequences.map(tplName).join(", ")}.` : "" });
+        case "contact.upsert": return res({ icon: "🗂", title: `Updated ${p} in the CRM`, minor: r.status !== "error" });
+        case "conversation.log": return res({ icon: "🗂", title: "Logged the conversation in the CRM", minor: r.status !== "error" });
+        case "pipeline.stage": return res({ icon: "🗂", title: `CRM: ${p} → ${stageName(d.stage)}`, minor: true });
+      }
+      return res({ icon: "⇢", title: `${r.status === "error" ? "Couldn't send" : "Sent"} “${n.name}” to ${c.target.toUpperCase()}` });
+    }
+    case "action.redacted": return { ...st, icon: "▒", title: `Handed ${p}'s profile to the account builder`, text: "Private step: what it builds isn't part of this showcase." };
+  }
+  return { ...st, icon: "•", title: n.name };
+}
+
+function storyItem(e, i) {
+  const ic = e.status === "error" ? "✕" : e.icon;
+  return `<div class="st-item ${e.status}${e.minor ? " minor" : ""}" data-i="${i}">
+    <span class="st-ic" aria-hidden="true">${e.minor ? (e.status === "error" ? "✕" : "") : esc(ic)}</span>
+    <button class="st-btn" aria-expanded="false"><span class="st-title"><span>${esc(e.title)}</span><span class="chev">▸</span></span>
+      ${e.quote ? `<span class="st-quote">${esc(e.quote)}</span>` : ""}${e.list?.length ? `<ul class="st-list">${e.list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${e.text ? `<span class="st-text">${esc(e.text)}</span>` : ""}${e.note ? `<span class="st-note">${esc(e.note)}</span>` : ""}</button>
+    <div class="st-tech">
+      <div class="techline">${e.nodeName ? `<b>${esc(e.nodeName)}</b> · ` : ""}${esc(e.tech || "")}${e.ms != null ? ` · ${e.ms} ms` : ""}</div>
+      ${e.data !== undefined ? `<div class="muted" style="font-size:11.5px">${esc(e.dataLabel || "Details")}</div><pre>${esc(typeof e.data === "string" ? e.data : pretty(e.data))}</pre>` : ""}
+      <div class="row">${e.data !== undefined ? `<button class="ghost sm" data-copyi="${i}">Copy JSON</button>` : ""}${e.nodeId && node(e.nodeId) ? `<button class="ghost sm" data-show="${esc(e.nodeId)}">Show on canvas</button><button class="ghost sm" data-edit="${esc(e.nodeId)}">Edit block</button>` : ""}</div>
+    </div></div>`;
+}
+function storyHead(run) {
+  const ok = !run.errors;
+  return `<div class="story-head"><b>${esc(run.headline)}</b><span class="meta">
+    <span class="badge2 ${run.running ? "" : ok ? "ok" : "err"}">${run.running ? "running…" : ok ? "✓ worked" : `✕ ${run.errors} problem${run.errors === 1 ? "" : "s"}`}</span>
+    <span class="badge2 ${run.mode === "live" ? "live" : ""}">${run.mode === "live" ? "live" : "dry run"}</span>
+    <span>${esc(ago(run.at))}</span>${run.running ? "" : `<span>· ${esc(stageName(run.startStage))} → ${esc(stageName(run.endStage))}</span><span>· ${run.sent} message${run.sent === 1 ? "" : "s"}/updates</span>`}</span>
+    ${run.running ? "" : `<label class="check" style="font-size:12px;color:var(--muted)"><input type="checkbox" data-every ${storyAll ? "checked" : ""}> Show every step</label>`}</div>`;
+}
+let storyAll = false;
+function renderStory(host, run) {
+  if (!run) { host.innerHTML = `<div class="empty-note">Pick what happens and press <b>Run test</b>. You'll see, step by step, what the pipeline does for the lead: who replied, what the AI wrote, which emails and texts go out. Click any step for the exact data and JSON.</div>`; return; }
+  const items = run.entries.map((e, i) => [e, i]).filter(([e]) => storyAll || !e.minor || e.status === "error");
+  host.innerHTML = `<div>${storyHead(run)}<div class="story">${items.map(([e, i]) => storyItem(e, i)).join("")}${run.running ? `<div class="st-item st-running"><span class="st-ic">…</span><span class="st-text" style="padding-top:6px">Working…</span></div>` : ""}</div>
+    ${!run.running && !storyAll && items.length < run.entries.length ? `<div class="empty-note" style="font-size:12px">${run.entries.length - items.length} behind-the-scenes step${run.entries.length - items.length === 1 ? "" : "s"} hidden (routing, checks, CRM syncs).</div>` : ""}</div>`;
+  $$(".st-btn", host).forEach((b) => (b.onclick = () => { const it = b.closest(".st-item"); it.classList.toggle("open"); b.setAttribute("aria-expanded", it.classList.contains("open")); }));
+  $$("[data-copyi]", host).forEach((b) => (b.onclick = () => { const e = run.entries[+b.dataset.copyi]; navigator.clipboard?.writeText(typeof e.data === "string" ? e.data : pretty(e.data)).then(() => toast("JSON copied"), () => toast("Couldn't copy")); }));
+  $$("[data-show]", host).forEach((b) => (b.onclick = () => { const n = node(b.dataset.show); if (n) { centerOn(n); select({ kind: "node", id: n.id }, { stay: true }); side.section = host.id === "runlog" ? "run" : "history"; renderSide(); renderInspector(); } }));
+  $$("[data-edit]", host).forEach((b) => (b.onclick = () => { const n = node(b.dataset.edit); if (n) { select({ kind: "node", id: n.id }); centerOn(n); } }));
+  const ev = $("[data-every]", host); if (ev) ev.onchange = () => { storyAll = ev.checked; renderStory(host, run); };
+}
+function renderCurrentRun() {
+  renderStory($("#runlog"), curRun);
+  $("#runSummary").textContent = curRun && !curRun.running ? `${curRun.steps} steps · ${curRun.dur} ms` : "";
+}
+function renderHistory() {
+  const body = $("#histBody");
+  $("#histClear").style.display = runs.length && !histOpen ? "" : "none";
+  if (histOpen) {
+    const run = runs.find((r) => r.id === histOpen); if (!run) { histOpen = null; return renderHistory(); }
+    body.innerHTML = `<div class="row"><button class="ghost sm" id="histBack">← All runs</button><span class="grow"></span><button class="ghost sm" id="histRerun">Run this again</button></div><div id="histStory"></div>`;
+    renderStory($("#histStory"), run);
+    $("#histBack").onclick = () => { histOpen = null; renderHistory(); };
+    $("#histRerun").onclick = () => { if (!node(run.triggerId)) return toast("That trigger isn't on the canvas any more"); $("#runTrigger").value = run.triggerId; syncRunStage(); $("#runStage").value = run.startStage; openSide("run"); runTest(run.startStage); };
+    return;
+  }
+  body.innerHTML = runs.length ? `<div class="hist-list">${runs.map((r) => `<button class="hist-card" data-run="${esc(r.id)}"><b>${esc(r.headline)}</b><span class="meta"><span class="badge2 ${r.errors ? "err" : "ok"}">${r.errors ? "✕ " + r.errors + " problem" + (r.errors === 1 ? "" : "s") : "✓ worked"}</span><span class="badge2 ${r.mode === "live" ? "live" : ""}">${r.mode === "live" ? "live" : "dry run"}</span><span>${esc(ago(r.at))}</span><span>· ${esc(r.trigger)}</span></span><span class="muted" style="font-size:12px">${esc(r.outcome)}</span></button>`).join("")}</div>`
+    : `<div class="empty-note">No runs yet. Every test you run shows up here as a short story of what happened to the lead, newest first. History stays in this browser.</div>`;
+  $$("[data-run]", body).forEach((b) => (b.onclick = () => { histOpen = b.dataset.run; renderHistory(); renderSide(); }));
+}
+$("#histClear").onclick = () => { if (!confirm("Clear the run history in this browser?")) return; runs = []; curRun = null; saveRuns(); renderHistory(); renderCurrentRun(); };
+
+async function runTest(stageOverride) {
   const start = node($("#runTrigger").value); if (!start || running) return;
-  if ($("#runp").classList.contains("collapsed")) $("#runCollapse").click();
-  running = true; $("#runBtn").disabled = true; $("#runBtn").textContent = "Running…";
-  runStatus = {}; hotEdges.clear(); renderNodes(); $("#runlog").innerHTML = "";
+  if (!(side.open && side.section === "run")) openSide("run");
+  running = true; $("#runBtn").disabled = true; $("#runBtn").textContent = "Running…"; $("#topRun").disabled = true;
+  runStatus = {}; hotEdges.clear(); renderNodes();
   const t0 = performance.now();
-  const ctx = { trigger: null, lead: testLead(start.config.testStage || wf.stages.order[0]), steps: {}, env: envMap(), now: new Date().toISOString() };
+  const ctx = { trigger: null, lead: testLead(stageOverride || start.config.testStage || wf.stages.order[0]), steps: {}, env: envMap(), now: new Date().toISOString() };
   const outbox = [], sent = new Set();
-  logEntry({ status: "ok", who: "Test lead", summary: `${ctx.lead.id} at ${ctx.lead.stage} · ${runMode === "dry" ? "dry run: nothing leaves this page" : "live: actions POST to Environment URLs"}`, data: clone(ctx.lead), dataLabel: "Lead at start" });
+  const run = { id: "run_" + Date.now().toString(36), at: ctx.now, triggerId: start.id, trigger: start.name, mode: runMode, startStage: ctx.lead.stage, endStage: ctx.lead.stage, headline: `Testing ${start.name}…`, outcome: "", errors: 0, sent: 0, steps: 0, dur: 0, running: true, entries: [] };
+  run.entries.push({ status: "ok", icon: "👤", minor: true, title: `Test lead: ${who(ctx.lead)} (${ctx.lead.handle}), at ${stageName(ctx.lead.stage)}`, tech: `${ctx.lead.id} at ${ctx.lead.stage} · ${runMode === "dry" ? "dry run: nothing leaves this page" : "live: actions POST to Environment URLs"}`, data: clone(ctx.lead), dataLabel: "Lead at start" });
+  curRun = run; renderCurrentRun();
   let queue = [start.id], steps = 0, errors = 0;
   const ran = new Set();
   while (queue.length && steps < 80) {
     const id = queue.shift(); if (ran.has(id)) continue;
     const n = node(id); if (!n) continue;
-    // Wait for every incoming branch that is still going to run (fan-in).
     ran.add(id); steps++;
     runStatus[id] = "running"; renderNodes(); await sleep(260);
+    const before = clone(ctx.lead);
     const t = performance.now(); let r;
     try { r = await execNode(n, ctx, { outbox, sent, start }); } catch (e) { r = { status: "error", summary: "Crashed: " + e.message }; }
     r.ms = Math.round(performance.now() - t);
     runStatus[id] = r.status === "warn" ? "ok" : r.status; if (r.status === "error") errors++;
-    logEntry({ ...r, node: n });
+    let h; try { h = narrate(n, r, ctx, before); } catch { h = { status: r.status, icon: "•", title: n.name, text: r.summary }; }
+    if (n.id === start.id && h.title) run.headline = h.title;
+    run.entries.push({ ...h, status: r.status, tech: r.summary, nodeId: n.id, nodeName: n.name, data: r.data, dataLabel: r.dataLabel, ms: r.ms });
+    renderCurrentRun();
     if (r.status === "ok" || r.status === "warn" || (r.status === "skip" && r.continue)) {
       const ports = r.ports ?? [0];
       const next = wf.edges.filter((e) => e.from === id && ports.includes(e.port)).sort((a, b) => node(a.to).y - node(b.to).y);
@@ -1806,11 +2086,52 @@ async function runTest() {
     renderNodes();
   }
   const dur = Math.round(performance.now() - t0);
-  logEntry({ status: errors ? "error" : "ok", final: true, who: "Result", summary: `${steps} block${steps === 1 ? "" : "s"} ran · ${outbox.length} outbound request${outbox.length === 1 ? "" : "s"} · lead ended at ${ctx.lead.stage}${errors ? ` · ${errors} error${errors === 1 ? "" : "s"}` : ""}`, data: { lead: ctx.lead, steps: ctx.steps, outbox }, dataLabel: "Final lead, step outputs and outbox" });
-  $("#runSummary").textContent = `${errors ? "✕" : "✓"} ${steps} steps · ${outbox.length} sent · ${dur} ms`;
-  running = false; $("#runBtn").disabled = false; $("#runBtn").textContent = "▶ Run";
+  const p = who(ctx.lead), msgs = outbox.length;
+  Object.assign(run, { running: false, errors, steps, dur, sent: msgs, endStage: ctx.lead.stage,
+    outcome: errors ? `${errors} step${errors === 1 ? "" : "s"} failed. Open it to see where.` : `${p} ${run.startStage === ctx.lead.stage ? "stayed at" : "ended at"} ${stageName(ctx.lead.stage)} · ${msgs} message${msgs === 1 ? "" : "s"}/updates ${runMode === "live" ? "sent" : "recorded"}` });
+  run.entries.push({ status: errors ? "error" : "ok", icon: errors ? "✕" : "✓", title: errors ? `Finished with ${errors} problem${errors === 1 ? "" : "s"}` : `Done: ${p} is at ${stageName(ctx.lead.stage)}`, text: `${steps} step${steps === 1 ? "" : "s"} ran · ${msgs} outbound request${msgs === 1 ? "" : "s"} ${runMode === "live" ? "" : "recorded (dry run)"}`, tech: `${steps} blocks ran · ${msgs} outbound · lead ended at ${ctx.lead.stage} · ${dur} ms`, data: { lead: ctx.lead, steps: ctx.steps, outbox }, dataLabel: "Final lead, step outputs and every outbound request" });
+  runs.unshift(run); runs = runs.slice(0, 25); saveRuns();
+  renderCurrentRun(); if (side.section === "history") renderHistory();
+  running = false; $("#runBtn").disabled = false; $("#runBtn").textContent = "▶ Run test"; $("#topRun").disabled = false;
   setTimeout(() => { hotEdges.clear(); renderEdges(); }, 2500);
 }
+
+/* ---------------- Go live ---------------- */
+const isDevValue = (v) => !v || /^dev-|_dev$/.test(v);
+function renderLive() {
+  const body = $("#liveBody"), env = envMap();
+  const iss = allIssues(), errs = iss.filter((i) => i.level === "error").length;
+  const base = (env.PUBLIC_URL || "").replace(/\/$/, "");
+  const hooks = wf.nodes.filter((n) => n.type === "trigger.webhook");
+  const outEnvs = [...new Set(wf.nodes.filter((n) => n.type === "action.http").map((n) => n.config.urlEnv).filter(Boolean))];
+  const secretEnvs = [...new Set([...hooks.map((n) => n.config.signature?.scheme !== "none" && n.config.signature?.secretEnv), wf.nodes.some((n) => n.type === "action.http" && n.config.sign) && "OUTBOUND_SIGNING_SECRET"].filter(Boolean))];
+  const missingOut = outEnvs.filter((k) => !env[k]), devSecrets = secretEnvs.filter((k) => isDevValue(env[k]));
+  const lastOk = runs.find((r) => !r.running);
+  const checks = [
+    [errs ? "no" : "ok", errs ? `${errs} problem${errs === 1 ? "" : "s"} in the workflow` : "The workflow has no problems", errs ? "Fix these before connecting anything." : "Connections, schemas, conditions and stages all check out.", errs ? ["Show problems", () => $("#issuesBtn").click()] : null],
+    [!base || /localhost|127\.0\.0\.1/.test(base) ? "no" : "ok", !base ? "No public address set" : /localhost|127\.0\.0\.1/.test(base) ? "The pipeline address is still localhost" : `The pipeline runs at ${base}`, "PUBLIC_URL is where AOP, Calendly, Stripe and the onboarding chat send their events.", ["Set it", () => openEnv()]],
+    [missingOut.length ? "no" : "ok", missingOut.length ? `Where to send messages: ${missingOut.length} address${missingOut.length === 1 ? "" : "es"} missing` : "Every outbound address is set", missingOut.length ? missingOut.join(", ") : outEnvs.join(", ") || "No outbound actions.", missingOut.length ? ["Set them", () => openEnv()] : null],
+    [devSecrets.length ? "no" : "ok", devSecrets.length ? `${devSecrets.length} secret${devSecrets.length === 1 ? " is" : "s are"} still a test value` : "Real secrets are set", devSecrets.length ? devSecrets.join(", ") : "Signatures will be checked with your own keys.", devSecrets.length ? ["Set them", () => openEnv()] : null],
+    [!lastOk ? "maybe" : lastOk.errors ? "no" : "ok", !lastOk ? "No test run yet" : lastOk.errors ? "The last test run had problems" : "The last test run worked", lastOk ? `${lastOk.headline} · ${ago(lastOk.at)}` : "Run a test to see the pipeline work end to end.", ["Run a test", () => { openSide("run"); runTest(); }]],
+  ];
+  const ready = checks.filter((c) => c[0] === "ok").length;
+  body.innerHTML = `
+    <div class="sec"><h3>Test runs</h3>
+      <div class="row"><div class="seg" role="group" aria-label="Run mode"><button id="modeDry" aria-pressed="${runMode === "dry"}">Dry run</button><button id="modeLive" aria-pressed="${runMode === "live"}">Live</button></div></div>
+      <div class="note ${runMode === "live" ? "warn" : ""}">${runMode === "live" ? "<b>Live:</b> test runs really POST to the addresses in Environment, so real emails, texts and DMs can go out. Each endpoint must accept requests from this page (CORS)." : "<b>Dry run:</b> test runs record every request but nothing leaves this page."}</div></div>
+    <div class="sec"><h3>Checklist · ${ready} of ${checks.length} ready</h3><div class="check-list">${checks.map(([st, t, sub, act], i) => `<div class="chk ${st}"><span class="m">${st === "ok" ? "✓" : st === "no" ? "✕" : "!"}</span><span>${esc(t)}<small>${esc(sub)}</small></span>${act ? `<button class="ghost" data-chk="${i}">${esc(act[0])}</button>` : "<span></span>"}</div>`).join("")}</div></div>
+    <div class="sec"><h3>Point your platforms here</h3><p class="muted" style="margin:0;font-size:12.5px">Paste each address into that platform's webhook settings, with the matching secret.</p>
+      ${hooks.map((n) => { const url = `${base}${n.config.path}`; return `<div class="endpoint"><b style="font-size:13px">${esc(n.name)}</b><span class="url"><span class="grow">${esc(n.config.method)} ${esc(url)}</span><button class="ghost sm" data-copy="${esc(url)}">Copy</button></span><small>${n.config.signature?.scheme === "none" ? "Unsigned" : `Signed: ${esc(n.config.signature.header)} header, secret ${esc(n.config.signature.secretEnv)}`}</small></div>`; }).join("") || `<p class="muted">No webhook triggers on the canvas.</p>`}</div>
+    <div class="sec"><h3>Take it with you</h3><div class="row" style="flex-wrap:wrap"><button data-act2="export">Export workflow</button><button data-act2="env">Export .env.example</button><button data-act2="copy">Copy JSON</button></div>
+      <p class="muted" style="margin:0;font-size:12px">This page designs and tests the pipeline; the pipeline app (<span class="mono">apps/pipeline</span>) is what runs it on your server. Secrets are left out of exports.</p></div>`;
+  $("#modeDry").onclick = () => setMode("dry"); $("#modeLive").onclick = () => setMode("live");
+  $$("[data-chk]", body).forEach((b) => (b.onclick = () => checks[+b.dataset.chk][3][1]()));
+  $$("[data-act2]", body).forEach((b) => (b.onclick = () => { const btn = fileMenu.querySelector(`[data-act="${b.dataset.act2}"]`); btn?.click(); }));
+  wireCopy();
+}
+function openEnv() { tab.__wf = "env"; openSide("settings"); renderInspector(); }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function fmtWhen(ms) { return new Date(ms).toISOString().replace(/\.\d+Z$/, "Z"); }
 const UNIT_MS = { minute: 60e3, hour: 3600e3, day: 86400e3 };
@@ -1950,7 +2271,7 @@ fileMenu.querySelector(".menu-list").onclick = (ev) => {
   if (a === "copy") navigator.clipboard?.writeText(pretty(exportable())).then(() => toast("Workflow JSON copied"));
   if (a === "env") download(".env.example", wf.env.map((e) => `${e.key}=${e.secret ? "" : e.value}`).join("\n") + "\n", "text/plain");
   if (a === "import") $("#fileInput").click();
-  if (a === "pipeline") { tab.__wf = "overview"; select(null); }
+  if (a === "pipeline") { tab.__wf = "overview"; openSide("settings"); }
   if (a === "theme") { const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark"; localStorage.setItem(STORE + ":theme", document.documentElement.dataset.theme); }
   if (a === "reset" && confirm("Replace this canvas with the original pipeline? You can undo.")) { wf = defaultWorkflow(); sel = null; commit(); renderAll(); fit(); }
   if (a === "blank" && confirm("Clear the canvas? You can undo.")) { wf = blankWorkflow(); sel = null; commit(); renderAll(); fit(); }
@@ -1986,15 +2307,15 @@ document.addEventListener("keydown", (ev) => {
   else if (mod && ev.key.toLowerCase() === "d" && sel?.kind === "node") { ev.preventDefault(); duplicateNode(sel.id); }
   else if ((ev.key === "Delete" || ev.key === "Backspace") && sel) { ev.preventDefault(); sel.kind === "node" ? removeNode(sel.id) : removeEdge(sel.id); }
   else if (mod && ev.key === "Enter") { ev.preventDefault(); runTest(); }
+  else if (mod && ev.key === "\\") { ev.preventDefault(); side.open ? closeSide() : openSide(side.section); }
 });
 
 /* Canvas tools, narrow-screen drawers */
 $("#zoomIn").onclick = () => zoomAt(1.2); $("#zoomOut").onclick = () => zoomAt(1 / 1.2); $("#fitBtn").onclick = fit; $("#tidyBtn").onclick = tidy;
 $("#palToggle").onclick = () => $("#palette").classList.toggle("open");
 function closeDrawers() { $("#palette").classList.remove("open"); }
-function openInspectorNarrow() { if (matchMedia("(max-width: 860px)").matches) insp.classList.add("open"); }
 
-function renderAll() { renderNodes(); renderInspector(); renderRunBar(); updateTop(); applyView(); }
+function renderAll() { renderNodes(); renderInspector(); renderRunBar(); updateTop(); applyView(); renderSide(); }
 
 /* Boot */
 (function boot() {
@@ -2003,7 +2324,8 @@ function renderAll() { renderNodes(); renderInspector(); renderRunBar(); updateT
   const th = localStorage.getItem(STORE + ":theme"); if (th) document.documentElement.dataset.theme = th;
   const had = load();
   history = [snap()]; hIdx = 0;
-  renderPalette(); renderAll();
+  loadSide(); loadRuns();
+  renderPalette(); renderAll(); renderCurrentRun(); renderModeBits();
   if (!had) requestAnimationFrame(fit);
   window.addEventListener("resize", () => applyView());
 })();
