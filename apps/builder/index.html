@@ -1350,7 +1350,7 @@ function renderNodeTab(n, t, body) {
         bindRunIf(n); wireChips(); return;
       }
       if (t === "schema") {
-        body.innerHTML = fJson("schemaBox", "Output schema (JSON Schema)", c.schema, "the agent is forced to return this shape") + `<div class="row"><button id="inferBtn">Generate from test output</button></div>`;
+        body.innerHTML = fJson("schemaBox", "Output schema (JSON Schema)", c.schema, "the agent must return this shape") + `<div class="row"><button id="inferBtn">Generate from test output</button></div>`;
         bindJson(n, "schemaBox", "schema", () => c.schema, (v) => (c.schema = v), { onValid: (v, msg) => {
           const se = checkSchema(v); if (se.length) { msg.innerHTML = `<div class="errtext">${esc(se.join("\n"))}</div>`; return; }
           const ve = validate(v, c.mock); msg.innerHTML = ve.length ? `<div class="note err">Test output fails:<div class="errtext">${esc(ve.join("\n"))}</div></div>` : `<div class="oktext">✓ Test output passes</div>`; } });

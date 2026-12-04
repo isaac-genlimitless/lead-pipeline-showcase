@@ -102,8 +102,8 @@ To watch it on the showcase page, run `npm run demo -- --serve` and open
   timestamped `t=…,v1=…` scheme). Each event id is recorded, so provider retries are no-ops.
 - **Nothing is sent twice.** Each email and text is recorded per lead and template before it goes out.
 - **The AI fills schemas, nothing more.** [`schemas.ts`](apps/pipeline/src/ai/schemas.ts) is the
-  contract. With `ANTHROPIC_API_KEY` set, the agents call Claude with forced tool use and
-  validate the result with zod. Without a key, or if a call fails, a deterministic stand-in
+  contract. With `ANTHROPIC_API_KEY` set, the agents call Claude with structured output (JSON in
+  the schema's shape) and validate the result with zod. Without a key, or if a call fails, a deterministic stand-in
   answers, and failed live replies are handed to a human instead of sent.
 - **Showcase mode.** By default no outbound call leaves the process. Each one is written to an
   `outbox` table and the event log, which the demo, the tests and the showcase page read.

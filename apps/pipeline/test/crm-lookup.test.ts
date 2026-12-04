@@ -182,7 +182,7 @@ test("the live setter's prompt carries the lead data, and big CRM fields are tri
     messages: {
       create: async (p: { messages: { content: string }[] }) => {
         sent = p.messages[0].content;
-        return { content: [{ type: "tool_use", id: "t", name: "reply", input: DRAFT }] };
+        return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(DRAFT) }] };
       },
     },
   }) as unknown as ReturnType<typeof live.make>;

@@ -314,22 +314,19 @@ export const IntakeProfile = z.object({
 });
 
 // src/ai/agents.ts
-/** Ask Claude to answer by calling one tool, then validate its input against the schema. */
-async function callTool<T extends z.ZodType>(opts: {
-  system: string; prompt: string; tool: string; description: string; schema: T;
-}): Promise<z.infer<T>> {
-  const { $schema: _omit, ...input_schema } = z.toJSONSchema(opts.schema) as Record<string, unknown>;
+/** Ask Claude for a JSON answer in the schema's shape, then validate it against the schema. */
+async function callSchema<T extends z.ZodType>(opts: { system: string; prompt: string; schema: T }): Promise<z.infer<T>> {
   const res = await live.make().messages.create({
     model: env.AI_MODEL,
-    max_tokens: 1024,
+    max_tokens: 16_000,
     system: opts.system,
     messages: [{ role: "user", content: opts.prompt }],
-    tools: [{ name: opts.tool, description: opts.description, input_schema: input_schema as Anthropic.Tool.InputSchema }],
-    tool_choice: { type: "tool", name: opts.tool },
+    output_config: { format: zodOutputFormat(opts.schema) },
   });
-  const block = res.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") throw new Error("model did not call the tool");
-  return opts.schema.parse(block.input);
+  if (res.stop_reason === "refusal") throw new Error("model refused");
+  if (res.stop_reason === "max_tokens") throw new Error("answer was cut off (max_tokens)");
+  const text = res.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+  return opts.schema.parse(JSON.parse(text));
 }
 
 // src/ai/context.ts: what the setter is told. Everything the pipeline knows goes in.
@@ -351,11 +348,9 @@ export function setterPrompt(thread: Message[], ctx: ReplyContext) {
   if (env.ANTHROPIC_API_KEY) {
     try {
       // …
-      draft = await callTool({
+      draft = await callSchema({
         system: SETTER_PROMPT,
         prompt: setterPrompt(thread, ctx),
-        tool: "reply",
-        description: "Send the next reply to the prospect.",
         schema: ReplyDraft,
       });
     } catch (e) {
@@ -725,7 +720,7 @@ const NODES = {
       <p>When the chat is done, the transcript comes back into the pipeline. The AI turns it into an <code>IntakeProfile</code>, the CRM is updated, and the account builder takes over.</p>`,
     payload: {"event_id": "evt_onb_001", "lead_id": "lead_7c1e5a90", "completed_at": "2026-12-01T16:20:00Z", "transcript": [{"role": "bot", "text": "What is your business name?"}, {"role": "customer", "text": "Coastal Fit Studio"}, {"role": "bot", "text": "What niche or industry are you in?"}, {"role": "customer", "text": "Small-group fitness training"}]} },
   ai:       { x: 400, y: 40,  w: 200, h: 70, kind: "ai",  tag: "AI · SCHEMA FILLER", title: "AI Agents", sub: "reply setter · extractor · intake", code: "code-ai",
-    file: "src/ai/schemas.ts · src/ai/agents.ts", endpoint: "internal · Claude API, forced tool use",
+    file: "src/ai/schemas.ts · src/ai/agents.ts", endpoint: "internal · Claude API, structured output",
     does: `<p>The AI reads conversations and fills in schemas. It never calls a platform itself. The pipeline checks every field before anything is sent.</p>
       <ul><li><b>Reply setter:</b> writes the next DM. It gets everything the pipeline knows: the lead record, the AOP profile, the whole thread with times and, when the CRM already knows the person, their full CRM record (notes, deals, appointments, past messages). Returns a <code>ReplyDraft</code>.</li>
       <li><b>Contact extractor:</b> spots an email or phone number in the reply and puts it in <code>contact</code>, which is what triggers the CRM upsert.</li>
