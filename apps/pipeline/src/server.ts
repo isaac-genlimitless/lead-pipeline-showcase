@@ -1,4 +1,4 @@
-// HTTP surface: inbound webhooks, onboarding pages, and the event stream for the showcase page.
+// HTTP surface: inbound webhooks, onboarding pages, the assistant, and the event stream for the showcase page.
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -8,6 +8,7 @@ import { leads } from "./core/leads";
 import { recent, subscribe, type PipelineEvent } from "./lib/events";
 import { webhooks } from "./webhooks";
 import { onboardingPages } from "./onboarding/routes";
+import { assistantRoutes } from "./assistant/routes";
 
 export const app = new Hono();
 
@@ -21,6 +22,7 @@ app.use("/onboard/*", limit);
 
 app.route("/webhooks", webhooks);
 app.route("/", onboardingPages);
+app.route("/assistant", assistantRoutes);
 
 // Read-only views for the showcase page. The events carry names, emails and phone numbers,
 // so they exist in showcase mode only, where all data is demo data and CORS can be open.

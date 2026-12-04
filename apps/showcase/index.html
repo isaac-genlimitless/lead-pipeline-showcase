@@ -142,9 +142,38 @@ pre.code .c { color: var(--code-com); font-style: italic; } pre.code .s { color:
 .pill[data-state="disconnected"] { color: var(--out); border-color: var(--out); }
 .live-msg { flex: 1 0 100%; margin: 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 button:disabled { opacity: .45; cursor: not-allowed; }
-.log .stb { color: #9fe0a8; } .log .jobb { color: var(--code-com); }
+.log .stb { color: #9fe0a8; } .log .jobb { color: var(--code-com); } .log .insb { color: #ff9b8f; }
 footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
 footer a { color: var(--ink); }
+/* Assistant: insights it raised on its own + chat */
+.assistant { margin-top: 20px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; }
+@media (max-width: 900px) { .assistant { grid-template-columns: minmax(0, 1fr); } }
+.a-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.a-head h2 { margin: 0; }
+.a-note { font-size: 12.5px; color: var(--muted); margin: 0 0 10px; }
+.insights { display: grid; gap: 10px; max-height: 520px; overflow: auto; }
+.ins { border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; background: var(--bg); }
+.ins[data-sev="high"] { border-left-color: #d64545; } .ins[data-sev="medium"] { border-left-color: var(--signal); } .ins[data-sev="low"] { border-left-color: var(--in); }
+.ins .meta { display: flex; gap: 6px; align-items: center; font: 500 10.5px var(--f-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.ins .meta button { margin-left: auto; padding: 2px 8px; font-size: 11px; text-transform: none; letter-spacing: 0; }
+.ins b { font-size: 14px; }
+.ins p { margin: 0; font-size: 13px; color: var(--muted); }
+.ins p.fix { color: var(--ink); } .ins p.fix::before { content: "→ "; color: var(--signal); font-weight: 600; }
+.chat { display: grid; grid-template-rows: 1fr auto auto; gap: 10px; min-height: 460px; }
+.msgs { overflow: auto; max-height: 440px; display: grid; gap: 10px; align-content: start; padding-right: 4px; }
+.msg { border-radius: 12px; padding: 9px 12px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 92%; }
+.msg.user { background: var(--ink); color: var(--bg); justify-self: end; }
+.msg.bot { background: var(--bg); border: 1px solid var(--line); justify-self: start; }
+.msg.bot .via { display: block; font: 400 11px var(--f-mono); color: var(--muted); margin-top: 6px; }
+.msg.wait { color: var(--muted); font-style: italic; }
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; }
+.suggest button { font-size: 12px; padding: 4px 10px; border-radius: 999px; }
+.ask { display: flex; gap: 8px; }
+.ask textarea { flex: 1; min-width: 0; resize: vertical; min-height: 42px; max-height: 160px; font: 400 14px var(--f-body); color: var(--ink); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 10px; }
+.ask textarea:focus-visible, .tok input:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.tok[hidden] { display: none; }
+.tok { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.tok input { flex: 1; min-width: 0; font: 400 12px var(--f-mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 8px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -214,6 +243,31 @@ footer a { color: var(--ink); }
       </div>
       <div class="tab-body" id="p-body"></div>
     </aside>
+  </div>
+  <div class="assistant" id="assistant">
+    <section class="card" aria-labelledby="ins-title">
+      <div class="a-head">
+        <h2 id="ins-title">What the assistant noticed</h2>
+        <button id="review-btn" title="Ask Claude to look across the whole pipeline now">Run a deeper review</button>
+      </div>
+      <p class="a-note" id="ins-note"></p>
+      <div class="insights" id="insights" aria-live="polite"></div>
+    </section>
+    <section class="card chat" aria-labelledby="chat-title">
+      <div>
+        <div class="a-head"><h2 id="chat-title">Ask the pipeline assistant</h2><span class="pill" id="chat-pill">Example</span></div>
+        <p class="a-note" id="chat-note"></p>
+        <div class="msgs" id="msgs" aria-live="polite"></div>
+      </div>
+      <div class="suggest" id="suggest"></div>
+      <div style="display:grid; gap:8px">
+        <form class="ask" id="ask-form" autocomplete="off">
+          <textarea id="ask-input" rows="1" aria-label="Your question" placeholder="Ask anything: who needs a reply, why bookings dropped, how to improve the opener…"></textarea>
+          <button class="primary" type="submit" id="ask-btn">Ask</button>
+        </form>
+        <label class="tok" id="tok-row" hidden>Assistant token <input id="tok" type="password" autocomplete="off" placeholder="only for a pipeline in live mode"></label>
+      </div>
+    </section>
   </div>
   <footer>Source: <a href="https://github.com/isaac-genlimitless/lead-pipeline-showcase">github.com/isaac-genlimitless/lead-pipeline-showcase</a>. Repo layout: <code>apps/pipeline</code> (webhook server, connectors, AI schemas, lead state, sequences), <code>apps/showcase</code> (this page, served from GitHub Pages) and <code>apps/builder</code> (the pipeline builder). Account-builder internals are redacted.</footer>
 </div>
@@ -993,7 +1047,7 @@ const SOURCE_EDGE = {
   aop: "aop-core", calendly: "cal-core", stripe: "stripe-core", onboarding: "bot-core",
   ai: "ai-core", crm: "core-crm", sms: "core-sms", provision: "core-builder",
 };
-const LIVE_LOG = { in: ["inb", "←"], out: ["outb", "→"], ai: ["aib", "AI"], state: ["stb", "●"], job: ["jobb", "⚙"] };
+const LIVE_LOG = { in: ["inb", "←"], out: ["outb", "→"], ai: ["aib", "AI"], state: ["stb", "●"], job: ["jobb", "⚙"], insight: ["insb", "!"] };
 const MAX_LIVE_ROWS = 400;
 const DEFAULT_API = "http://localhost:8787";
 let liveSource = null;
@@ -1022,12 +1076,14 @@ const IDLE_HINT = "Optional. Streams real events from a pipeline on your machine
 function fail(reason) {
   if (liveSource) { liveSource.close(); liveSource = null; }
   liveActive = false;
+  assistantOffline();
   setLive("disconnected", `${reason} The pipeline must be running (npm run dev in apps/pipeline).`);
 }
 
 function disconnect() {
   if (liveSource) { liveSource.close(); liveSource = null; }
   liveActive = false;
+  assistantOffline();
   setLive("scripted", IDLE_HINT);
 }
 
@@ -1046,7 +1102,7 @@ function connect() {
 
   let opened = false;
   const es = (liveSource = new EventSource(base + "/events"));
-  es.onopen = () => { opened = true; setLive("live", `Streaming events from ${base}. Send a webhook to the pipeline to see it here.`); };
+  es.onopen = () => { opened = true; setLive("live", `Streaming events from ${base}. Send a webhook to the pipeline to see it here.`); assistantOnline(base); };
   es.onmessage = (m) => { try { onLiveEvent(JSON.parse(m.data)); } catch { /* ignore a malformed message */ } };
   es.onerror = () => {
     if (es !== liveSource) return;
@@ -1068,6 +1124,7 @@ function pulseNode(id) {
 }
 
 function onLiveEvent(ev) {
+  if (ev.dir === "insight" || ev.dir === "state") refreshBriefingSoon();
   const [kind, mark] = LIVE_LOG[ev.dir] || LIVE_LOG.job;
   log(hhmm(ev.at), kind, `${mark} ${ev.source}: ${ev.summary}`);
   const box = $("log");
@@ -1090,6 +1147,153 @@ function onLiveEvent(ev) {
   const to = ev.dir === "state" && ev.data && ev.data.to;
   if (typeof to === "string" && document.querySelector(`.stage-row[data-stage="${to}"]`)) setStage(to);
 }
+
+// ---------- assistant ----------
+// Scripted: example insights and answers for the demo story. Live: the pipeline's own assistant
+// (GET /assistant/briefing, POST /assistant/chat), refreshed whenever it announces an insight.
+const EXAMPLE_INSIGHTS = [
+  { key: "unanswered", kind: "challenge", severity: "high", title: "2 prospects waiting for a reply",
+    detail: "Nobody has answered Maya (@glow.skin.atx) or @ironhouse.gym. The longest has waited 3h. The setter handed both to the team.",
+    suggestion: "Answer them in the outreach inbox now: reply speed is the biggest driver of booking. Both asked about price; add an approved pricing answer to the setter prompt so it can handle it next time." },
+  { key: "dropoff:CONTACT_CAPTURED", kind: "pattern", severity: "medium", title: "Biggest drop-off: Contact captured → Call booked (46% move on)",
+    detail: "Of 24 leads that gave their contact details and had 2 days to book, 11 did. Those that booked took a median of 3h.",
+    suggestion: "Start a short 'pick a time' email + SMS nudge at the moment contact is captured (scheduled at that trigger, cancelled when they book)." },
+  { key: "platform-gap", kind: "pattern", severity: "medium", title: "Instagram books 52% of replies; Facebook only 21%",
+    detail: "Instagram: 17 booked from 33 replies. Facebook: 4 from 19.",
+    suggestion: "Move outreach volume toward Instagram, and compare the Facebook opener and audience with what works on Instagram." },
+  { key: "handoff-rate", kind: "suggestion", severity: "low", title: "The setter hands off 34% of replies to a person",
+    detail: "Most hand-offs are pricing and 'do you work with my type of business?' questions.",
+    suggestion: "Add approved answers for those two to the setter prompt, then compare the hand-off rate next week." },
+];
+const EXAMPLE_QA = [
+  ["Who needs us right now?", "Two prospects are waiting on a person:\n• Maya (@glow.skin.atx, Instagram), 3h: asked \"what does it cost per month?\"\n• @ironhouse.gym (Facebook), 1h: asked whether you work with gyms under 200 members.\n\nAlso Dana (@coastal.fit.studio) has her call tomorrow at 17:00 UTC. She runs a 3-coach studio and said sign-ups slowed since the summer: worth reading her thread before the call."],
+  ["Why aren't more people booking?", "The leak is after contact capture: 46% of leads who hand over an email or phone go on to book (11 of 24 that had 2 days).\n\nWhat the ones who book have in common: they got the booking link in the same message they gave their details, and booked within 3h. The ones who didn't book got no follow-up after that.\n\n→ Start a 'pick a time' nudge at contact capture: SMS after 2h, email after 24h, both cancelled when they book. Measure: contact → booked rate over the next 2 weeks."],
+  ["How do I increase workflow effectiveness?", "Three changes, biggest first:\n1. Nudge captured contacts to book (see above): the largest drop-off.\n2. Cut hand-offs: 34% of replies wait for a person, mostly pricing. An approved pricing answer in the setter prompt would let it answer most of them instantly.\n3. Shift volume to Instagram: it books 52% of replies vs 21% on Facebook."],
+  ["What's a good reply to a price objection?", "Acknowledge, reframe to outcome, and move to the call:\n\"Totally fair to ask. It depends on how many new members you want each month, which is exactly what the 20-minute call maps out. Most studios your size make it back with 2 or 3 sign-ups. Want me to send a couple of times?\""],
+];
+
+let assistantBase = null, chatHistory = [], briefingTimer = null;
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Claude answers in light markdown: keep it readable without trusting it as HTML.
+const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/^#{1,4} (.*)$/gm, "<b>$1</b>");
+function tokenHeader() {
+  const t = $("tok").value.trim();
+  return t ? { authorization: "Bearer " + t } : {};
+}
+
+function renderInsights(list, example) {
+  const box = $("insights");
+  if (!list.length) { box.innerHTML = '<p class="a-note">Nothing needs attention. New problems, patterns and suggestions appear here the moment the pipeline sees them.</p>'; return; }
+  box.innerHTML = list.map((i) => `<article class="ins" data-sev="${esc(i.severity)}">
+      <div class="meta"><span>${esc(i.kind)}</span><span>· ${esc(i.severity)}</span>${i.source === "claude" ? "<span>· Claude</span>" : ""}
+        ${example ? "" : `<button data-dismiss="${esc(i.key)}" title="Hide this until it resolves">Dismiss</button>`}</div>
+      <b>${esc(i.title)}</b><p>${esc(i.detail)}</p><p class="fix">${esc(i.suggestion)}</p></article>`).join("");
+}
+
+function addMsg(role, text, via) {
+  const d = document.createElement("div");
+  d.className = "msg " + (role === "user" ? "user" : "bot");
+  if (role === "user") d.textContent = text;
+  else d.innerHTML = md(text) + (via ? `<span class="via">${esc(via)}</span>` : "");
+  $("msgs").appendChild(d); $("msgs").scrollTop = $("msgs").scrollHeight;
+  return d;
+}
+
+function renderSuggestions() {
+  const qs = assistantBase ? ["Who needs a reply right now?", "Where are we losing leads?", "How can we book more calls?", "Brief me on the next call"] : EXAMPLE_QA.map((q) => q[0]);
+  $("suggest").innerHTML = qs.map((q) => `<button type="button">${esc(q)}</button>`).join("");
+  [...$("suggest").children].forEach((b, i) => b.onclick = () => ask(qs[i]));
+}
+
+function assistantOffline() {
+  assistantBase = null; chatHistory = [];
+  $("chat-pill").textContent = "Example"; $("chat-pill").dataset.state = "scripted";
+  $("ins-note").textContent = "Example insights for a pipeline a few weeks in. Connect to a running pipeline to see its own: they're re-checked every time a webhook comes in.";
+  $("chat-note").textContent = "Example answers. Connect to a running pipeline to ask it anything; it reads every lead, conversation and outbound call (read-only).";
+  $("ask-input").disabled = $("ask-btn").disabled = $("review-btn").disabled = true;
+  $("ask-input").placeholder = "Connect to a running pipeline to ask your own questions";
+  $("tok-row").hidden = true;
+  $("msgs").innerHTML = "";
+  renderInsights(EXAMPLE_INSIGHTS, true);
+  renderSuggestions();
+}
+
+async function loadBriefing() {
+  if (!assistantBase) return;
+  try {
+    const r = await fetch(assistantBase + "/assistant/briefing", { headers: tokenHeader() });
+    if (r.status === 401 || r.status === 404) {
+      $("tok-row").hidden = false;
+      $("ins-note").textContent = r.status === 401 ? "This pipeline runs in live mode: enter its assistant token below the chat." : "This pipeline has no assistant enabled (live mode needs ASSISTANT_TOKEN set).";
+      return renderInsights([], false);
+    }
+    const b = await r.json();
+    $("ins-note").textContent = `${b.snapshot.total_leads} lead${b.snapshot.total_leads === 1 ? "" : "s"}. Re-checked on every webhook. ${b.ai ? "Claude reviews when something serious opens." : "Rule checks only (no ANTHROPIC_API_KEY on the pipeline)."}`;
+    renderInsights(b.insights, false);
+  } catch { $("ins-note").textContent = "Couldn't reach the assistant."; }
+}
+function refreshBriefingSoon() { clearTimeout(briefingTimer); briefingTimer = setTimeout(loadBriefing, 300); }
+
+function assistantOnline(base) {
+  assistantBase = base; chatHistory = [];
+  $("chat-pill").textContent = "Live"; $("chat-pill").dataset.state = "live";
+  $("chat-note").textContent = "Ask anything about the pipeline, a lead or sales in general. It can read everything but change nothing.";
+  $("ask-input").disabled = $("ask-btn").disabled = $("review-btn").disabled = false;
+  $("ask-input").placeholder = "Ask anything: who needs a reply, why bookings dropped, how to improve the opener…";
+  $("msgs").innerHTML = "";
+  renderSuggestions();
+  loadBriefing();
+}
+
+async function ask(q) {
+  q = q.trim();
+  if (!q) return;
+  if (!assistantBase) {
+    const hit = EXAMPLE_QA.find((x) => x[0] === q);
+    addMsg("user", q);
+    addMsg("bot", hit ? hit[1] : "Connect to a running pipeline to ask your own questions.", "example answer");
+    return;
+  }
+  addMsg("user", q);
+  chatHistory.push({ role: "user", text: q });
+  const wait = addMsg("bot", "Looking into it…"); wait.classList.add("wait");
+  $("ask-btn").disabled = true;
+  try {
+    const r = await fetch(assistantBase + "/assistant/chat", {
+      method: "POST", headers: { "content-type": "application/json", ...tokenHeader() },
+      body: JSON.stringify({ messages: chatHistory.slice(-20) }),
+    });
+    const b = await r.json().catch(() => ({}));
+    wait.remove();
+    if (!r.ok) { chatHistory.pop(); if (r.status === 401) $("tok-row").hidden = false; return addMsg("bot", b.error || `Error ${r.status}`); }
+    chatHistory.push({ role: "assistant", text: b.answer });
+    addMsg("bot", b.answer, b.via === "claude" ? (b.tools_used.length ? "looked at: " + [...new Set(b.tools_used)].join(", ") : "Claude") : "built-in rules");
+  } catch {
+    wait.remove(); chatHistory.pop();
+    addMsg("bot", "Couldn't reach the pipeline.");
+  } finally { $("ask-btn").disabled = false; }
+}
+
+$("ask-form").addEventListener("submit", (ev) => { ev.preventDefault(); const v = $("ask-input").value; $("ask-input").value = ""; ask(v); });
+$("ask-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("ask-form").requestSubmit(); } });
+$("tok").addEventListener("change", () => loadBriefing());
+$("insights").addEventListener("click", async (ev) => {
+  const key = ev.target.closest("[data-dismiss]")?.dataset.dismiss;
+  if (!key || !assistantBase) return;
+  await fetch(`${assistantBase}/assistant/insights/${encodeURIComponent(key)}/dismiss`, { method: "POST", headers: tokenHeader() }).catch(() => {});
+  loadBriefing();
+});
+$("review-btn").onclick = async () => {
+  if (!assistantBase) return;
+  const b = $("review-btn"); b.disabled = true; b.textContent = "Reviewing…";
+  try {
+    const r = await fetch(assistantBase + "/assistant/review", { method: "POST", headers: tokenHeader() });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) $("ins-note").textContent = j.note || (j.error ? `Review failed: ${j.error}` : `Review done: ${j.added} new.`);
+    await loadBriefing();
+  } finally { b.disabled = false; b.textContent = "Run a deeper review"; }
+};
+assistantOffline();
 
 $("live-form").addEventListener("submit", (ev) => { ev.preventDefault(); liveActive ? disconnect() : connect(); });
 {

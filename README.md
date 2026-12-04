@@ -87,6 +87,37 @@ To watch it on the showcase page, run `npm run demo -- --serve` and open
 5. Stripe reports the purchase. The CRM cancels everything still scheduled and starts the onboarding sequence; the welcome email and text go out with a private onboarding link.
 6. The onboarding chat interviews the customer about their business. The intake agent turns the transcript into an `IntakeProfile`, the CRM is updated, and the account builder takes over.
 
+## The assistant
+
+A chat assistant sits on top of the pipeline ([`src/assistant`](apps/pipeline/src/assistant)). Ask it
+anything: who needs a reply, where a lead is and what was said, why bookings dropped, how to
+answer a price objection. It looks things up with read-only tools (a pipeline overview, a lead
+lookup that returns the whole record and conversation, any SQL `SELECT` on the database, and the
+event log) and searches the web for questions the data can't answer. It can read everything and
+change nothing.
+
+It also works without being asked. Whenever a webhook comes in, it re-checks the pipeline and
+raises what it finds, each with a concrete next step:
+
+- **Challenges** that need a person now: prospects left waiting after a hand-off, leads stuck at a
+  stage, calls that happened without a payment, paid customers who haven't onboarded, an
+  integration that keeps failing.
+- **Patterns** in the numbers, once there are enough leads to mean something: the biggest drop-off
+  (counting only leads that have had time to move on), a gap between platforms, slow booking,
+  cancellations, opt-outs.
+- **Suggestions** to make the workflow work better, such as cutting the setter's hand-off rate.
+
+Each one is announced once, in the event log and, with `ASSISTANT_NOTIFY_URL` set, to the team's
+alert webhook (Slack, the CRM). It stays one insight while the problem lasts and resolves itself
+when the problem goes away. When something serious opens, Claude reviews the whole pipeline
+(numbers plus recent conversations) for patterns the rules can't see, at most once an hour. It
+is trigger-based like the rest of the pipeline: nothing runs on a timer, and time-based checks
+(a lead stuck for two days) are re-checked whenever something happens or someone asks.
+
+`GET /assistant/briefing`, `POST /assistant/chat`, `POST /assistant/review`. In live mode they
+need `Authorization: Bearer $ASSISTANT_TOKEN` and are off until it is set. Without an
+`ANTHROPIC_API_KEY` the chat answers the common questions from the rules.
+
 ## How it's built
 
 - **Forward-only lead stages** ([`stages.ts`](apps/pipeline/src/core/stages.ts)):
@@ -128,6 +159,7 @@ apps/pipeline/
   src/webhooks/     outreach platform, Calendly, Stripe, onboarding (inbound)
   src/connectors/   CRM, outreach platform, SMS (outbound, signed)
   src/ai/           schemas, agents, prompts, showcase stand-ins
+  src/assistant/    pipeline assistant: metrics, insight rules, chat + review agent, routes
   src/onboarding/   onboarding chat page, completion, welcome page
   fixtures/         recorded webhook payloads for one lead
   scripts/          the replayable story and `npm run demo`

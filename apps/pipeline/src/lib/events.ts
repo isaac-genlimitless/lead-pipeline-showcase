@@ -3,7 +3,7 @@
 import { EventEmitter } from "node:events";
 import { nowIso } from "./clock";
 
-export type EventDir = "in" | "out" | "ai" | "state" | "job";
+export type EventDir = "in" | "out" | "ai" | "state" | "job" | "insight";
 export type PipelineEvent = {
   id: number;
   at: string;
