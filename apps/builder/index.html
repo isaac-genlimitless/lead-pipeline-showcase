@@ -72,7 +72,7 @@ kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bot
 .menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
 
 .main { display: grid; grid-template-columns: 236px minmax(0, 1fr) auto; min-height: 0; }
-.center { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.center { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; position: relative; }
 
 /* Palette */
 .palette { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding: 12px 10px 20px; display: grid; align-content: start; gap: 14px; }
@@ -135,7 +135,7 @@ kbd { font: 11px var(--f-mono); border: 1px solid var(--line-strong); border-bot
 .canvas-tools { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 4px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .canvas-tools button { padding: 3px 9px; }
 .canvas-tools .zoom { font: 12px var(--f-mono); min-width: 46px; text-align: center; color: var(--muted); }
-.canvas-hint { position: absolute; right: 12px; bottom: 12px; font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--surface) 85%, transparent); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
+.canvas-hint { position: absolute; right: 90px; bottom: 12px; font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--surface) 85%, transparent); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
 .drop-hint { position: absolute; inset: 10px; border: 2px dashed var(--signal); border-radius: 14px; pointer-events: none; display: none; }
 .viewport.dropping .drop-hint { display: block; }
 
@@ -2330,4 +2330,338 @@ function renderAll() { renderNodes(); renderInspector(); renderRunBar(); updateT
   window.addEventListener("resize", () => applyView());
 })();
 </script>
+<script>
+// The assistant widget sits in the canvas's bottom-right corner and defaults to this workflow's PUBLIC_URL.
+window.ASSISTANT_WIDGET = { mount: ".center", defaultUrl: () => envMap().PUBLIC_URL };
+</script>
+<!-- assistant-widget:start (the same block is in apps/showcase and apps/builder; test/pages.test.ts keeps them identical) -->
+<style>
+.aw [hidden] { display: none !important; }
+.aw { position: absolute; right: 16px; bottom: 16px; z-index: 60; font-family: var(--f-body); }
+.aw.fixed { position: fixed; right: max(20px, env(safe-area-inset-right, 0px)); bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
+.aw-launch { width: 58px; height: 58px; border-radius: 50%; border: 0; background: var(--ink); color: var(--bg); display: grid; place-items: center; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.22); position: relative; padding: 0; }
+.aw-launch:hover { transform: translateY(-1px); }
+.aw-launch svg { width: 26px; height: 26px; }
+.aw-launch:focus-visible, .aw button:focus-visible, .aw input:focus-visible, .aw textarea:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.aw-badge { position: absolute; top: -3px; right: -3px; min-width: 21px; height: 21px; border-radius: 11px; background: var(--err, #d64545); color: #fff; font: 600 11.5px/21px var(--f-mono); text-align: center; padding: 0 5px; border: 2px solid var(--bg); }
+.aw-badge[hidden] { display: none; }
+.aw-nudge { position: absolute; right: 0; bottom: 70px; width: 290px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 13px; cursor: pointer; display: grid; gap: 2px; }
+.aw-nudge[hidden] { display: none; }
+.aw-nudge small { font: 500 10.5px var(--f-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.aw-panel { position: absolute; right: 0; bottom: 72px; width: min(400px, calc(100vw - 32px)); height: min(600px, calc(100vh - 150px)); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.24); display: grid; grid-template-rows: auto auto auto 1fr auto; overflow: hidden; }
+.aw-panel[hidden] { display: none; }
+.aw-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px 16px; border-bottom: 1px solid var(--line); }
+.aw-head b { font: 600 16px var(--f-display); flex: 1; }
+.aw-pill { font: 500 11px var(--f-mono); border: 1px solid var(--line-strong); border-radius: 999px; padding: 2px 8px; color: var(--muted); white-space: nowrap; }
+.aw-pill[data-state="live"] { color: var(--in); border-color: var(--in); }
+.aw-pill[data-state="token"] { color: var(--signal); border-color: var(--signal); }
+.aw-icon { border: 0; background: transparent; color: var(--muted); font-size: 16px; padding: 4px 7px; border-radius: 7px; cursor: pointer; line-height: 1; }
+.aw-icon:hover { background: var(--bg); color: var(--ink); }
+.aw-conn { padding: 10px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; font-size: 12px; color: var(--muted); background: var(--bg); }
+.aw-conn[hidden] { display: none; }
+.aw-conn .r { display: flex; gap: 6px; }
+.aw-conn input { flex: 1; min-width: 0; font: 400 12px var(--f-mono); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 7px; padding: 6px 8px; }
+.aw-conn button, .aw-review { font: 500 12px var(--f-body); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 7px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+.aw-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.aw-tabs button { border: 0; background: none; padding: 9px 10px; color: var(--muted); font: 500 13px var(--f-body); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.aw-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--signal); }
+.aw-body { overflow: auto; padding: 12px 14px; min-height: 0; }
+.aw-msgs { display: grid; gap: 10px; align-content: start; }
+.aw-msg { border-radius: 12px; padding: 8px 11px; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 92%; }
+.aw-msg.user { background: var(--ink); color: var(--bg); justify-self: end; }
+.aw-msg.bot { background: var(--bg); border: 1px solid var(--line); justify-self: start; }
+.aw-msg.wait { color: var(--muted); font-style: italic; }
+.aw-msg .via { display: block; font: 400 10.5px var(--f-mono); color: var(--muted); margin-top: 5px; }
+.aw-msg code { font: 12px var(--f-mono); }
+.aw-note { font-size: 12.5px; color: var(--muted); margin: 0 0 10px; }
+.aw-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.aw-sug button { font: 500 12px var(--f-body); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+.aw-ins { display: grid; gap: 9px; }
+.aw-in { border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: 10px; padding: 9px 11px; display: grid; gap: 3px; background: var(--bg); }
+.aw-in[data-sev="high"] { border-left-color: var(--err, #d64545); } .aw-in[data-sev="medium"] { border-left-color: var(--signal); } .aw-in[data-sev="low"] { border-left-color: var(--in); }
+.aw-in .m { display: flex; gap: 6px; align-items: center; font: 500 10.5px var(--f-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.aw-in .m button { margin-left: auto; font: 500 11px var(--f-body); text-transform: none; letter-spacing: 0; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 1px 7px; cursor: pointer; }
+.aw-in b { font-size: 13.5px; } .aw-in p { margin: 0; font-size: 12.5px; color: var(--muted); }
+.aw-in p.fix { color: var(--ink); } .aw-in p.fix::before { content: "→ "; color: var(--signal); font-weight: 600; }
+.aw-in .ask { justify-self: start; font: 500 11.5px var(--f-body); border: 0; background: none; color: var(--in); padding: 0; cursor: pointer; text-decoration: underline; }
+.aw-foot { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; gap: 8px; align-items: flex-end; }
+.aw-foot textarea { flex: 1; min-width: 0; resize: none; height: 40px; max-height: 120px; font: 400 13.5px var(--f-body); color: var(--ink); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 9px; padding: 9px 10px; }
+.aw-send { border: 0; background: var(--ink); color: var(--bg); border-radius: 9px; padding: 0 14px; height: 40px; font: 600 13px var(--f-body); cursor: pointer; }
+.aw-send:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 860px) { .aw { bottom: 74px; } .aw.fixed { bottom: max(20px, env(safe-area-inset-bottom, 0px)); } .aw-panel { height: min(560px, calc(100vh - 170px)); } }
+@media (prefers-reduced-motion: reduce) { .aw-launch:hover { transform: none; } }
+</style>
+<div class="aw" id="aw">
+  <div class="aw-nudge" id="awNudge" role="status" hidden></div>
+  <section class="aw-panel" id="awPanel" role="dialog" aria-label="Pipeline assistant" hidden>
+    <div class="aw-head">
+      <b>Pipeline assistant</b>
+      <span class="aw-pill" id="awPill">Example</span>
+      <button class="aw-icon" id="awGear" title="Connection" aria-label="Connection settings" aria-expanded="false">⚙</button>
+      <button class="aw-icon" id="awClose" title="Close" aria-label="Close assistant">✕</button>
+    </div>
+    <div class="aw-conn" id="awConn" hidden>
+      <span id="awConnNote">Pipeline URL. The assistant runs inside the pipeline server (<code>/assistant</code>).</span>
+      <div class="r"><input id="awUrl" type="url" spellcheck="false" placeholder="http://localhost:8787" aria-label="Pipeline URL"><button id="awConnect">Connect</button></div>
+      <div class="r"><input id="awTok" type="password" autocomplete="off" placeholder="Assistant token (live mode only)" aria-label="Assistant token"></div>
+    </div>
+    <div class="aw-tabs" role="tablist">
+      <button role="tab" id="awTabChat" aria-selected="true">Chat</button>
+      <button role="tab" id="awTabIns" aria-selected="false">Noticed <span id="awInsN"></span></button>
+    </div>
+    <div class="aw-body" id="awBody"><div class="aw-msgs" id="awMsgs" aria-live="polite"></div><div id="awIns" hidden></div></div>
+    <form class="aw-foot" id="awForm" autocomplete="off">
+      <textarea id="awInput" rows="1" aria-label="Your question" placeholder="Ask anything about the pipeline…"></textarea>
+      <button class="aw-send" type="submit" id="awSend">Ask</button>
+    </form>
+  </section>
+  <button class="aw-launch" id="awLaunch" aria-label="Open the pipeline assistant" aria-expanded="false" title="Ask the pipeline assistant">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" stroke-width="2.6"/></svg>
+    <span class="aw-badge" id="awBadge" hidden></span>
+  </button>
+</div>
+<script>
+// Pipeline assistant widget: a chat button in the bottom-right corner. Connected to a running
+// pipeline it talks to the pipeline's own assistant (GET /assistant/briefing, POST /assistant/chat)
+// and shows what it noticed; new problems pop up next to the button as they're announced
+// (over /events, so nothing polls). Not connected, it shows example insights and answers.
+window.PipelineAssistant = (() => {
+  const $a = (id) => document.getElementById(id);
+  const cfg = window.ASSISTANT_WIDGET || {};
+  const root = $a("aw");
+  if (cfg.mount) { const host = document.querySelector(cfg.mount); if (host) host.appendChild(root); }
+  else root.classList.add("fixed");
+  const KEY = "pipeline-assistant:url", TOK = "pipeline-assistant:token";
+
+  const EXAMPLE_INSIGHTS = [
+    { key: "unanswered", kind: "challenge", severity: "high", title: "2 prospects waiting for a reply",
+      detail: "Nobody has answered Maya (@glow.skin.atx) or @ironhouse.gym. The longest has waited 3h. The setter handed both to the team.",
+      suggestion: "Answer them in the outreach inbox now: reply speed is the biggest driver of booking. Both asked about price; add an approved pricing answer to the setter prompt so it can handle it next time." },
+    { key: "dropoff", kind: "pattern", severity: "medium", title: "Biggest drop-off: Contact captured → Call booked (46% move on)",
+      detail: "Of 24 leads that gave their contact details and had 2 days to book, 11 did. Those that booked took a median of 3h.",
+      suggestion: "Start a short 'pick a time' email + SMS nudge at the moment contact is captured (scheduled at that trigger, cancelled when they book)." },
+    { key: "platform-gap", kind: "pattern", severity: "medium", title: "Instagram books 52% of replies; Facebook only 21%",
+      detail: "Instagram: 17 booked from 33 replies. Facebook: 4 from 19.",
+      suggestion: "Move outreach volume toward Instagram, and compare the Facebook opener and audience with what works on Instagram." },
+    { key: "handoff-rate", kind: "suggestion", severity: "low", title: "The setter hands off 34% of replies to a person",
+      detail: "Most hand-offs are pricing and 'do you work with my type of business?' questions.",
+      suggestion: "Add approved answers for those two to the setter prompt, then compare the hand-off rate next week." },
+  ];
+  const EXAMPLE_QA = [
+    ["Who needs us right now?", "Two prospects are waiting on a person:\n• Maya (@glow.skin.atx, Instagram), 3h: asked \"what does it cost per month?\"\n• @ironhouse.gym (Facebook), 1h: asked whether you work with gyms under 200 members.\n\nAlso Dana (@coastal.fit.studio) has her call tomorrow at 17:00 UTC. She runs a 3-coach studio and said sign-ups slowed since the summer: worth reading her thread before the call."],
+    ["Why aren't more people booking?", "The leak is after contact capture: 46% of leads who hand over an email or phone go on to book (11 of 24 that had 2 days).\n\nThe ones who book got the booking link in the same message they gave their details, and booked within 3h. The ones who didn't got no follow-up after that.\n\n→ Start a 'pick a time' nudge at contact capture: SMS after 2h, email after 24h, both cancelled when they book. Measure the contact → booked rate over the next 2 weeks."],
+    ["How do I make the workflow more effective?", "Three changes, biggest first:\n1. Nudge captured contacts to book: the largest drop-off.\n2. Cut hand-offs: 34% of replies wait for a person, mostly pricing. An approved pricing answer in the setter prompt would let it answer most of them instantly.\n3. Shift volume to Instagram: it books 52% of replies vs 21% on Facebook."],
+    ["What's a good reply to a price objection?", "Acknowledge, reframe to outcome, and move to the call:\n\"Totally fair to ask. It depends on how many new members you want each month, which is exactly what the 20-minute call maps out. Most studios your size make it back with 2 or 3 sign-ups. Want me to send a couple of times?\""],
+  ];
+  const LIVE_QS = ["Who needs a reply right now?", "Where are we losing leads?", "How can we book more calls?", "Brief me on the next call"];
+
+  let base = null, state = "example", history = [], insights = [], seen = new Set(), es = null, tab = "chat", busy = false;
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // Answers come back in light markdown: keep it readable without trusting it as HTML.
+  const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/^#{1,4} (.*)$/gm, "<b>$1</b>");
+  const auth = () => { const t = $a("awTok").value.trim(); return t ? { authorization: "Bearer " + t } : {}; };
+  const isOpen = () => !$a("awPanel").hidden;
+  const norm = (raw) => { try { const u = new URL(String(raw).trim()); return /^https?:$/.test(u.protocol) ? u.origin + u.pathname.replace(/\/+$/, "") : null; } catch { return null; } };
+
+  function setState(s, note) {
+    state = s;
+    const pill = $a("awPill");
+    pill.dataset.state = s;
+    pill.textContent = { example: "Example", live: "Live", token: "Needs token", connecting: "Connecting" }[s];
+    if (note !== undefined) $a("awConnNote").textContent = note;
+    const can = s === "live";
+    $a("awInput").placeholder = can ? "Ask anything: who needs a reply, why bookings dropped…" : "Example mode: pick a question, or connect a pipeline (⚙)";
+  }
+
+  function msg(role, text, via) {
+    const d = document.createElement("div");
+    d.className = "aw-msg " + (role === "user" ? "user" : "bot");
+    if (role === "user") d.textContent = text; else d.innerHTML = md(text) + (via ? `<span class="via">${esc(via)}</span>` : "");
+    $a("awMsgs").appendChild(d); $a("awBody").scrollTop = $a("awBody").scrollHeight;
+    return d;
+  }
+
+  function greet() {
+    $a("awMsgs").innerHTML = "";
+    const open = state === "live" ? insights : EXAMPLE_INSIGHTS;
+    const urgent = open.filter((i) => i.kind === "challenge");
+    const hello = state === "live"
+      ? `Hi! I can see every lead, conversation and outbound call in this pipeline (read-only). Ask me anything.` + (urgent.length ? `\n\nRight now: ${urgent.map((i) => i.title).join("; ")}.` : "\n\nNothing needs attention right now.")
+      : "Hi! I'm the pipeline assistant. These are example answers for a pipeline a few weeks in. Connect a running pipeline (⚙) and I'll answer from its real data and tell you when something needs attention.";
+    msg("bot", hello);
+    const qs = state === "live" ? LIVE_QS : EXAMPLE_QA.map((q) => q[0]);
+    const sug = document.createElement("div");
+    sug.className = "aw-sug";
+    sug.innerHTML = qs.map((q) => `<button type="button">${esc(q)}</button>`).join("");
+    [...sug.children].forEach((b, i) => (b.onclick = () => ask(qs[i])));
+    $a("awMsgs").appendChild(sug);
+  }
+
+  function renderInsights() {
+    const list = state === "live" ? insights : EXAMPLE_INSIGHTS;
+    const urgent = list.filter((i) => i.severity !== "low").length;
+    $a("awInsN").textContent = list.length ? `(${list.length})` : "";
+    $a("awBadge").hidden = !urgent; $a("awBadge").textContent = urgent;
+    const box = $a("awIns");
+    box.innerHTML = (state === "live" ? "" : '<p class="aw-note">Examples. Connect a pipeline (⚙) to see what it noticed; it re-checks on every webhook.</p>') +
+      (list.length ? `<div class="aw-ins">${list.map((i) => `<article class="aw-in" data-sev="${esc(i.severity)}">
+        <div class="m"><span>${esc(i.kind)}</span><span>· ${esc(i.severity)}</span>${i.source === "claude" ? "<span>· Claude</span>" : ""}${state === "live" ? `<button data-dismiss="${esc(i.key)}" title="Hide until it resolves">Dismiss</button>` : ""}</div>
+        <b>${esc(i.title)}</b><p>${esc(i.detail)}</p><p class="fix">${esc(i.suggestion)}</p>
+        <button class="ask" data-ask="${esc(i.title)}">Ask about this</button></article>`).join("")}</div>` : '<p class="aw-note">Nothing needs attention. New problems, patterns and suggestions show up here the moment the pipeline sees them.</p>') +
+      (state === "live" ? '<p style="margin-top:12px"><button class="aw-review" id="awReview">Run a deeper review with Claude</button></p>' : "");
+    const rv = $a("awReview");
+    if (rv) rv.onclick = review;
+  }
+
+  function nudge(i) {
+    if (isOpen()) return;
+    const n = $a("awNudge");
+    n.innerHTML = `<small>${esc(i.kind)} · ${esc(i.severity)}</small><b>${esc(i.title)}</b><span>${esc(i.suggestion)}</span>`;
+    n.hidden = false;
+    n.onclick = () => { n.hidden = true; open("insights"); };
+  }
+
+  async function briefing(announce) {
+    if (!base) return;
+    try {
+      const r = await fetch(base + "/assistant/briefing", { headers: auth(), signal: AbortSignal.timeout(8000) });
+      if (r.status === 401 || r.status === 404) {
+        setState(r.status === 401 ? "token" : "example", r.status === 401 ? "This pipeline is in live mode: enter its assistant token." : "This pipeline has no assistant enabled (live mode needs ASSISTANT_TOKEN).");
+        if (r.status === 401) $a("awConn").hidden = false;
+        return false;
+      }
+      const b = await r.json();
+      const before = seen;
+      insights = b.insights || [];
+      seen = new Set(insights.map((i) => i.key));
+      if (state !== "live") { setState("live", `Connected to ${base}. ${b.snapshot.total_leads} lead${b.snapshot.total_leads === 1 ? "" : "s"}. ${b.ai ? "Claude answers." : "No ANTHROPIC_API_KEY on the pipeline: answers come from the built-in rules."}`); }
+      if (announce) { const fresh = insights.filter((i) => !before.has(i.key) && i.severity !== "low"); if (fresh.length) nudge(fresh[0]); }
+      renderInsights();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function connect(url, quiet) {
+    const u = norm(url);
+    if (!u) { if (!quiet) setState("example", "That isn't a valid http(s) URL."); return; }
+    base = u; $a("awUrl").value = u;
+    try { localStorage.setItem(KEY, u); } catch {}
+    setState("connecting");
+    const ok = await briefing(false);
+    if (!ok) {
+      if (state === "connecting") { base = null; setState("example", `Couldn't reach ${u}. Start the pipeline (npm run dev in apps/pipeline) or check the URL. Showing examples.`); }
+      renderInsights(); if (!history.length) greet();
+      return;
+    }
+    history = []; greet();
+    if (state === "live") { $a("awConn").hidden = true; $a("awGear").setAttribute("aria-expanded", "false"); }
+    stream();
+  }
+
+  // Announced insights arrive on the event stream (showcase mode); each one refreshes the list.
+  // A dropped stream is closed rather than retried forever, and reopened when the chat is opened.
+  function stream() {
+    es?.close(); es = null;
+    if (!base) return;
+    try {
+      const s = (es = new EventSource(base + "/events"));
+      let t;
+      s.onmessage = (m) => { try { const e = JSON.parse(m.data); if (e.dir === "insight" || e.dir === "state") { clearTimeout(t); t = setTimeout(() => briefing(true), 300); } } catch {} };
+      s.onerror = () => { s.close(); if (es === s) es = null; };
+    } catch { es = null; }
+  }
+
+  function disconnect() {
+    es?.close(); es = null; base = null; insights = []; seen = new Set(); history = [];
+    setState("example", "Pipeline URL. The assistant runs inside the pipeline server (/assistant).");
+    renderInsights(); greet();
+  }
+
+  async function ask(q) {
+    q = String(q).trim();
+    if (!q || busy) return;
+    showTab("chat");
+    msg("user", q);
+    if (state !== "live") {
+      const hit = EXAMPLE_QA.find((x) => x[0] === q);
+      msg("bot", hit ? hit[1] : "That needs a running pipeline: I answer from its real data. Open ⚙ and connect one (npm run dev in apps/pipeline), then ask again.", hit ? "example answer" : "");
+      if (!hit) $a("awConn").hidden = false;
+      return;
+    }
+    history.push({ role: "user", text: q });
+    const wait = msg("bot", "Looking into it…"); wait.classList.add("wait");
+    busy = true; $a("awSend").disabled = true;
+    try {
+      const r = await fetch(base + "/assistant/chat", { method: "POST", headers: { "content-type": "application/json", ...auth() }, body: JSON.stringify({ messages: history.slice(-20) }) });
+      const b = await r.json().catch(() => ({}));
+      wait.remove();
+      if (!r.ok) { history.pop(); if (r.status === 401) { setState("token", "Enter this pipeline's assistant token."); $a("awConn").hidden = false; } return msg("bot", b.error || `Error ${r.status}`); }
+      history.push({ role: "assistant", text: b.answer });
+      msg("bot", b.answer, b.via === "claude" ? (b.tools_used?.length ? "looked at: " + [...new Set(b.tools_used)].join(", ") : "Claude") : "built-in rules");
+      briefing(true);
+    } catch {
+      wait.remove(); history.pop(); msg("bot", "Couldn't reach the pipeline.");
+    } finally { busy = false; $a("awSend").disabled = false; }
+  }
+
+  async function review() {
+    const b = $a("awReview"); if (!b || !base) return;
+    b.disabled = true; b.textContent = "Reviewing…";
+    try {
+      const r = await fetch(base + "/assistant/review", { method: "POST", headers: auth() });
+      const j = await r.json().catch(() => ({}));
+      await briefing(false);
+      const note = document.createElement("p"); note.className = "aw-note";
+      note.textContent = j.note || (j.error ? `Review failed: ${j.error}` : `Review done: ${j.added ?? 0} new.`);
+      $a("awIns").prepend(note);
+    } catch { b.disabled = false; b.textContent = "Run a deeper review with Claude"; }
+  }
+
+  function showTab(t) {
+    tab = t;
+    $a("awTabChat").setAttribute("aria-selected", t === "chat");
+    $a("awTabIns").setAttribute("aria-selected", t === "insights");
+    $a("awMsgs").hidden = t !== "chat"; $a("awIns").hidden = t !== "insights"; $a("awForm").hidden = t !== "chat";
+    if (t === "chat") setTimeout(() => $a("awInput").focus(), 0);
+  }
+
+  function open(t) {
+    $a("awPanel").hidden = false; $a("awNudge").hidden = true;
+    $a("awLaunch").setAttribute("aria-expanded", "true");
+    if (base) { briefing(false); if (!es) stream(); }
+    showTab(t || tab);
+  }
+  function close() { $a("awPanel").hidden = true; $a("awLaunch").setAttribute("aria-expanded", "false"); $a("awLaunch").focus(); }
+
+  $a("awLaunch").onclick = () => (isOpen() ? close() : open());
+  $a("awClose").onclick = close;
+  $a("awGear").onclick = () => { const c = $a("awConn"); c.hidden = !c.hidden; $a("awGear").setAttribute("aria-expanded", !c.hidden); if (!c.hidden) $a("awUrl").focus(); };
+  $a("awConnect").onclick = () => (base && norm($a("awUrl").value) === base && state === "live" ? disconnect() : connect($a("awUrl").value));
+  $a("awUrl").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); connect($a("awUrl").value); } };
+  $a("awTok").onchange = () => { try { sessionStorage.setItem(TOK, $a("awTok").value); } catch {} if (base) briefing(false); else connect($a("awUrl").value, true); };
+  $a("awTabChat").onclick = () => showTab("chat");
+  $a("awTabIns").onclick = () => showTab("insights");
+  $a("awForm").onsubmit = (e) => { e.preventDefault(); const v = $a("awInput").value; $a("awInput").value = ""; ask(v); };
+  $a("awInput").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $a("awForm").requestSubmit(); } };
+  $a("awIns").onclick = async (e) => {
+    const a = e.target.closest("[data-ask]");
+    if (a) return ask(state === "live" ? `Tell me more about "${a.dataset.ask}" and what to do about it.` : EXAMPLE_QA[1][0]);
+    const key = e.target.closest("[data-dismiss]")?.dataset.dismiss;
+    if (key && base) { await fetch(`${base}/assistant/insights/${encodeURIComponent(key)}/dismiss`, { method: "POST", headers: auth() }).catch(() => {}); briefing(false); }
+  };
+  root.addEventListener("keydown", (e) => { if (e.key === "Escape" && isOpen()) close(); });
+
+  try { $a("awTok").value = sessionStorage.getItem(TOK) || ""; } catch {}
+  let saved = null; try { saved = localStorage.getItem(KEY); } catch {}
+  $a("awUrl").value = saved || (cfg.defaultUrl && cfg.defaultUrl()) || "http://localhost:8787";
+  setState("example"); renderInsights(); greet(); showTab("chat");
+  // Try the saved pipeline quietly; an unreachable one just leaves the examples up.
+  if (saved || cfg.autoConnect) connect($a("awUrl").value, true);
+
+  return { connect, disconnect, open };
+})();
+</script>
+<!-- assistant-widget:end -->
 </body></html>
