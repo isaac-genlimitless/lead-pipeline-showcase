@@ -1,0 +1,16 @@
+{
+  "event_id": "aop_evt_2001",
+  "type": "message.received",
+  "platform": "instagram",
+  "handle": "@summit.yoga.co",
+  "conversation_id": "conv_ig_9902",
+  "text": "Hey, yes actually. We're opening the Boulder studio in February, could use help with that.",
+  "received_at": "2026-12-01T16:10:00Z",
+  "profile": {
+    "full_name": "Maya Okafor",
+    "profile_url": "https://instagram.com/summit.yoga.co",
+    "bio": "Two studios, one community. Denver + Boulder (soon).",
+    "location": "Denver, CO",
+    "followers": 2310
+  }
+}

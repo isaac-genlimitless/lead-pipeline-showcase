@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS leads (
   call_at         TEXT,
   call_uri        TEXT,                         -- the Calendly invitee behind call_at
   call_booked_at  TEXT,                         -- when that booking was made
+  profile_json    TEXT,                         -- JSON: everything the AOP sent about the person
+  crm_contact_id  TEXT,                         -- the CRM record contact.lookup matched
   sms_opt_out     INTEGER NOT NULL DEFAULT 0,
   business_json   TEXT,                         -- IntakeProfile after onboarding
   created_at      TEXT NOT NULL,
@@ -79,7 +81,7 @@ CREATE TABLE IF NOT EXISTS provision_jobs (
 
 // Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an existing file
 // untouched, so a database saved by an older version gets them here.
-const ADDED_COLUMNS = { leads: ["call_uri TEXT", "call_booked_at TEXT"] };
+const ADDED_COLUMNS = { leads: ["call_uri TEXT", "call_booked_at TEXT", "profile_json TEXT", "crm_contact_id TEXT"] };
 
 function migrate(d: DatabaseSync) {
   for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {

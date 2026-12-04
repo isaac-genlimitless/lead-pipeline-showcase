@@ -6,5 +6,13 @@
   "conversation_id": "conv_ig_8841",
   "text": "Hey Dana, loved the sunrise class reel from your studio! Quick question: are you booking new clients as fast as you'd like right now?",
   "first_name": "Dana",
-  "received_at": "2026-12-01T14:02:11Z"
+  "received_at": "2026-12-01T14:02:11Z",
+  "profile": {
+    "full_name": "Dana Ruiz",
+    "profile_url": "https://instagram.com/coastal.fit.studio",
+    "bio": "Small-group strength + sunrise classes in Encinitas. Founder @danaruiz.fit",
+    "location": "Encinitas, CA",
+    "website": "https://coastalfit.co",
+    "followers": 4820
+  }
 }

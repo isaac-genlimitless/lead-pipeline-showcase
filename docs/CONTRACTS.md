@@ -11,13 +11,14 @@ Change stage only with `advance(id, to, { call_at? })` from `src/core/leadMachin
 `leads.upsertByHandle / findById / findByEmail / findByConversation / update / appendMessage / thread / stageAt / inStage`, plus `firstTime(source, eventId)` for idempotency.
 
 ## Outbound (`src/connectors/*`)
+- `crm.findContact(lead) → { found: true, match?, contact } | { found: false }`: CRM `contact.lookup`, sent to `CRM_LOOKUP_URL` (defaults to `CRM_WEBHOOK_URL`) before the reply setter writes. Throws on a failed or malformed answer, so the AOP webhook fails and is retried. Showcase mode answers from `src/connectors/crmShowcase.ts`
 - `crm.upsertContact(lead, extraFields?)`, `crm.logConversation(lead, in, out)`, `crm.setStage` (called by advance), `crm.sendEmail(lead, template, vars?)` (once per lead+template, returns false on repeat), `crm.startSequence(lead, sequence, steps, vars, key)` and `crm.cancelSequences(lead, { sequences, channels?, reason, key })` (CRM `sequence.start` / `sequence.cancel`; once per key, recorded in `crm_commands` only after the CRM accepts). Every send and command throws when rejected, so the inbound webhook fails and the provider retries it
 - `aop.sendMessage(lead, text)` (also appends to the thread)
 - `sendSms(lead, "welcome")` (sent now; once per lead+template; skips opted-out / no phone)
 All go through `signedPost`, which in showcase mode records to the `outbox` table and the event log instead of sending.
 
 ## AI (`src/ai/schemas.ts`, `src/ai/agents.ts`)
-- `draftReply(thread, { first_name, booking_url }) → ReplyDraft`
+- `draftReply(thread, { booking_url, first_name?, lead?, crm? }) → ReplyDraft`. The prompt (`src/ai/context.ts`) carries the lead record, `aop_profile` and `crm_contact` as JSON in `<lead_data>`, trimmed to fit (texts over 2,000 characters cut, long lists keep their newest items)
 - `extractIntake(transcript: Turn[]) → IntakeProfile`
 
 ## Inbound signatures (`src/lib/sign.ts`, see `test/helpers.ts#postWebhook`)
@@ -37,3 +38,15 @@ Scheduled in the CRM by the trigger that makes them due (`src/core/sequences.ts`
 | Calendly booking | `post-call` | `post-call-day-1..4` (call + 45 min, then daily) |
 | Stripe payment | `onboarding` | `welcome-check-in` (payment + 2 days) |
 Cancelled by: a reschedule or cancellation (that booking's `call-reminders` + `post-call`), a payment (`all`), a STOP reply (`all`, SMS only).
+
+## CRM contact lookup (`contact.lookup`)
+Signed like every outbound call (`x-signature`: hex HMAC-SHA256(body, OUTBOUND_SIGNING_SECRET)). The pipeline sends everything that could identify the person; the CRM matches however it can (email, then phone, then social handle is the suggested order):
+```json
+{ "event": "contact.lookup", "sent_at": "…",
+  "data": { "external_id": "lead_…", "platform": "instagram", "handle": "@…", "conversation_id": "…",
+            "profile_url": "…", "full_name": "…", "first_name": "…", "email": null, "phone": null } }
+```
+The CRM answers `200` with `{ "found": false }` or `{ "found": true, "match": "email", "contact": { … } }`. `contact` may hold any fields; all of them reach the setter. The pipeline acts on: `id` (stored as `leads.crm_contact_id`), `first_name` / `email` / `phone` (fill what the lead is missing; a new email or phone moves `REPLIED → CONTACT_CAPTURED`), and `do_not_contact: true` (no draft, no DM; the message is logged for the team).
+
+## AOP profile
+`message.sent` and `message.received` may carry `profile` (`full_name`, `profile_url`, `bio`, `headline`, `location`, `company`, `website`, `followers`, or anything else) and extra top-level fields. All of it is merged into `leads.profile_json`, newest values winning, and given to the setter as `aop_profile`.

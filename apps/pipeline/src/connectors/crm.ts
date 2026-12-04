@@ -1,12 +1,38 @@
 // Outbound webhook into the CRM. The CRM is the record people look at;
 // the pipeline decides what happens next. Emails also go out through here.
-import { env } from "../config";
+import { z } from "zod";
+import { env, isShowcase } from "../config";
 import { getDb } from "../db";
 import { nowIso } from "../lib/clock";
+import { emit } from "../lib/events";
 import { signedPost } from "../lib/outbound";
 import type { Lead } from "../core/leads";
 import type { Channel, Step } from "../core/sequences";
 import type { Stage } from "../core/stages";
+import { showcaseLookup } from "./crmShowcase";
+
+/**
+ * The CRM's record for a person, as contact.lookup returns it. Only the fields the pipeline acts
+ * on are typed; everything else the CRM sends (notes, custom fields, deals, appointments, past
+ * conversations, ...) is kept as-is and handed to the reply setter.
+ */
+export const CrmContact = z.looseObject({
+  id: z.string().optional(),
+  first_name: z.string().nullish(),
+  last_name: z.string().nullish(),
+  email: z.string().nullish(),
+  phone: z.string().nullish(),
+  tags: z.array(z.string()).optional(),
+  /** Set by the CRM when the person must not be messaged. The setter then stays out of it. */
+  do_not_contact: z.boolean().optional(),
+});
+export type CrmContact = z.infer<typeof CrmContact>;
+
+const LookupAnswer = z.union([
+  z.object({ found: z.literal(true), match: z.string().optional(), contact: CrmContact }),
+  z.object({ found: z.literal(false) }),
+]);
+export type CrmLookup = { found: true; match?: string; contact: CrmContact } | { found: false };
 
 const post = (event: string, data: object, summary: string, leadId: string) =>
   signedPost("crm", env.CRM_WEBHOOK_URL, { event, data, sent_at: nowIso() }, summary, leadId);
@@ -26,6 +52,42 @@ async function command(lead: Lead, key: string, event: string, data: object, sum
 }
 
 export const crm = {
+  /**
+   * Is this person already in the CRM? Sends everything we know that could identify them (social
+   * handle and profile, conversation, email, phone, name) and returns the CRM's full record when it
+   * finds one. A failed or malformed answer throws, so the webhook fails and is retried rather
+   * than the setter writing without knowing who it is talking to.
+   */
+  async findContact(lead: Lead): Promise<CrmLookup> {
+    const p = lead.profile ?? {};
+    const keys = {
+      external_id: lead.id, platform: lead.platform, handle: lead.handle, conversation_id: lead.conversation_id,
+      profile_url: p.profile_url ?? null, full_name: p.full_name ?? null,
+      first_name: lead.first_name, email: lead.email, phone: lead.phone,
+    };
+    const res = await signedPost("crm", env.CRM_LOOKUP_URL, { event: "contact.lookup", data: keys, sent_at: nowIso() },
+      `CRM contact.lookup ${lead.handle}`, lead.id);
+
+    let answer: CrmLookup;
+    if (res.dryRun) {
+      // Showcase mode answers from the stand-in CRM; live mode without a lookup URL finds no one.
+      answer = isShowcase() ? showcaseLookup(lead) : { found: false };
+    } else {
+      if (!res.ok) throw new Error(`CRM contact.lookup failed for ${lead.id} (${res.status})`);
+      let json: unknown;
+      try { json = JSON.parse(res.body ?? ""); } catch { json = undefined; }
+      const parsed = LookupAnswer.safeParse(json);
+      if (!parsed.success) throw new Error(`CRM contact.lookup gave an invalid answer for ${lead.id}`);
+      answer = parsed.data;
+    }
+    emit({
+      dir: "in", source: "crm", leadId: lead.id,
+      summary: answer.found ? `CRM contact found (${answer.match ?? "match"}): ${answer.contact.id ?? "no id"}` : `${lead.handle} not in CRM: using AOP data`,
+      data: answer,
+    });
+    return answer;
+  },
+
   upsertContact: (lead: Lead, fields: Record<string, unknown> = {}) =>
     post("contact.upsert", {
       external_id: lead.id, email: lead.email, phone: lead.phone, first_name: lead.first_name,

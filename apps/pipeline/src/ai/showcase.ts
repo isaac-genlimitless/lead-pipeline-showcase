@@ -1,6 +1,7 @@
 // Deterministic stand-ins for the two agents. They run when no ANTHROPIC_API_KEY is set (the public
 // demo) and as the safety net when a live call fails, so the pipeline never depends on the network.
 import type { Message } from "../core/leads";
+import type { ReplyContext } from "./context";
 import { Contact, IntakeProfile, ReplyDraft, type Turn } from "./schemas";
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -27,11 +28,14 @@ const NOT_NOW = /\b(later|not now|busy|next month|bad time)\b/;
 const POSITIVE = /\b(yes|yeah|sure|interested|sounds good|tell me more|love to|let'?s)\b/;
 
 /** Rule-based setter: reads the latest prospect message and answers the way the live prompt would. */
-export function showcaseReply(thread: Message[], ctx: { first_name?: string | null; booking_url: string }): ReplyDraft {
+export function showcaseReply(thread: Message[], ctx: ReplyContext): ReplyDraft {
   const latest = [...thread].reverse().find((m) => m.role === "prospect")?.text ?? "";
   const contact = extractContact(latest);
   const hasContact = Boolean(contact.email || contact.phone);
-  const name = ctx.first_name ? `, ${ctx.first_name}` : "";
+  // Details we already hold (from the CRM or an earlier reply) are never asked for again.
+  const onFile = Boolean(ctx.lead?.email || ctx.lead?.phone);
+  const firstName = ctx.lead?.first_name ?? ctx.first_name;
+  const name = firstName ? `, ${firstName}` : "";
 
   if (has(latest, SENSITIVE)) {
     return ReplyDraft.parse({
@@ -61,6 +65,20 @@ export function showcaseReply(thread: Message[], ctx: { first_name?: string | nu
       message: `Thank you${name}, that's everything I need. Here's the link to grab a time: ${ctx.booking_url}`,
       intent: "interested",
       contact,
+      handoff_to_human: false,
+    });
+  }
+  if (onFile && !has(latest, POSITIVE) && latest.includes("?")) {
+    return ReplyDraft.parse({
+      message: `Good question${name}. The team walks you through exactly how it would work for you on a short call. Here's the link to grab a time: ${ctx.booking_url}`,
+      intent: "question",
+      handoff_to_human: false,
+    });
+  }
+  if (onFile) {
+    return ReplyDraft.parse({
+      message: `Great to hear${name}! Here's the link to grab a time that suits you: ${ctx.booking_url}`,
+      intent: "interested",
       handoff_to_human: false,
     });
   }

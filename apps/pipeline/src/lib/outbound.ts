@@ -7,14 +7,15 @@ import { emit } from "./events";
 import { hmac } from "./sign";
 
 export type Target = "crm" | "aop" | "sms";
-export type PostResult = { ok: boolean; status: number; dryRun: boolean };
+/** `body` is the response text, for calls that read an answer back (the CRM contact lookup). */
+export type PostResult = { ok: boolean; status: number; dryRun: boolean; body?: string };
 
 export async function signedPost(target: Target, url: string, payload: object, summary: string, leadId?: string): Promise<PostResult> {
   const body = JSON.stringify(payload);
   const dryRun = isShowcase() || !url;
   emit({ dir: "out", source: target, leadId, summary, data: payload });
 
-  let status = 202, ok = true;
+  let status = 202, ok = true, text: string | undefined;
   if (!dryRun) {
     try {
       const res = await fetch(url, {
@@ -24,6 +25,7 @@ export async function signedPost(target: Target, url: string, payload: object, s
         signal: AbortSignal.timeout(10_000),
       });
       status = res.status; ok = res.ok;
+      text = await res.text();
     } catch {
       status = 0; ok = false;
     }
@@ -31,7 +33,7 @@ export async function signedPost(target: Target, url: string, payload: object, s
   }
   getDb().prepare("INSERT INTO outbox (target, payload, dry_run, status, at) VALUES (?, ?, ?, ?, ?)")
     .run(target, body, dryRun ? 1 : 0, status, nowIso());
-  return { ok, status, dryRun };
+  return { ok, status, dryRun, body: text };
 }
 
 /** Test/demo helper: what was sent, oldest first. */
