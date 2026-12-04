@@ -84,6 +84,8 @@ async function handle(c: Context, evt: Evt) {
     if (evt.first_name && !lead.first_name) leads.update(lead.id, { first_name: evt.first_name });
     leads.appendMessage(lead.id, "setter", evt.text);
     emit({ dir: "in", source: "aop", leadId: lead.id, summary: `AOP opener sent to ${evt.handle}`, data: evt });
+    // Record our side in the CRM too, so the history a later reply looks up starts at the opener.
+    await crm.logConversation(lead, "", evt.text);
     return c.json({ ok: true });
   }
 

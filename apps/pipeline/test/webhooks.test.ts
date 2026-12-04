@@ -66,6 +66,16 @@ test("AOP: a confirmed opener creates the lead and sends nothing", async () => {
   assert.equal(outbox("aop").length, 0);
 });
 
+test("AOP: a confirmed opener is logged in the CRM as our message", async () => {
+  fakeDraft();
+  const lead = await openedLead();
+  const logged = outbox("crm").filter((o) => o.event === "conversation.log");
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].data.external_id, lead.id);
+  assert.equal(logged[0].data.inbound, "");
+  assert.equal(logged[0].data.outbound, leads.thread(lead.id)[0].text);
+});
+
 test("AOP: a reply advances the lead, answers through the AOP and logs to the CRM", async () => {
   const calls = fakeDraft();
   const lead = await openedLead();
@@ -79,7 +89,7 @@ test("AOP: a reply advances the lead, answers through the AOP and logs to the CR
   assert.equal(sent.length, 1);
   assert.equal(sent[0].conversation_id, "conv_ig_8841");
   assert.match(sent[0].text, /best email or number/);
-  const logged = outbox("crm").filter((o) => o.event === "conversation.log");
+  const logged = outbox("crm").filter((o) => o.event === "conversation.log" && o.data.inbound);
   assert.equal(logged.length, 1);
   assert.match(logged[0].data.inbound, /new sign-ups have been slow/);
   assert.deepEqual(leads.thread(lead.id).map((m) => m.role), ["setter", "prospect", "setter"]);
@@ -137,7 +147,7 @@ test("AOP: a handoff sends nothing to the prospect and is logged for a human", a
   fakeDraft({ handoff_to_human: true });
   await postWebhook("aop", fixture("aop-reply-interested.json"));
   assert.equal(outbox("aop").length, 0);
-  const logged = outbox("crm").filter((o) => o.event === "conversation.log");
+  const logged = outbox("crm").filter((o) => o.event === "conversation.log" && o.data.inbound);
   assert.equal(logged[0].data.outbound, "[handed off to a human]");
   assert.equal(leads.findById(lead.id)!.stage, "REPLIED");
 });
